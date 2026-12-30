@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 failed=0
-for f in install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh syntax-check.sh; do
+for f in install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh syntax-check.sh clvps-client; do
   if bash -n "$f"; then echo "OK bash: $f"; else failed=1; fi
 done
 python3 -m py_compile clvpsctl.py && echo "OK python: clvpsctl.py" || failed=1

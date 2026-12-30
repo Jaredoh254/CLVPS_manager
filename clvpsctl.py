@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 import json, os, secrets, subprocess, sys, uuid, base64, html
+import urllib.parse
 from pathlib import Path
 
 CFG = Path("/usr/local/etc/xray/config.json")
 DB = Path("/var/lib/clvps/users.tsv")
+META = Path("/etc/clvps/xray-admin.json")
+
 def run(*cmd):
     return subprocess.check_output(cmd, text=True).strip()
+
 def xray_init():
     CFG.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -29,9 +33,11 @@ def xray_init():
     CFG.write_text(json.dumps(cfg, indent=2))
     os.chmod(CFG, 0o600)
     meta = {"vless_uuid":uid,"reality_private":private,"reality_public":public,"short_id":short,"server_name":"www.microsoft.com","vmess_uuid":cfg["inbounds"][1]["settings"]["clients"][0]["id"]}
-    Path("/etc/clvps/xray-admin.json").write_text(json.dumps(meta, indent=2))
-    os.chmod("/etc/clvps/xray-admin.json",0o600)
+    META.parent.mkdir(parents=True, exist_ok=True)
+    META.write_text(json.dumps(meta, indent=2))
+    os.chmod(META, 0o600)
     print("Xray config initialized. REALITY public key and IDs are stored root-only in /etc/clvps/xray-admin.json.")
+
 def trojan_add(domain, cert, key):
     cfg=json.loads(CFG.read_text())
     if any(i.get("protocol")=="trojan" for i in cfg["inbounds"]):
@@ -40,7 +46,8 @@ def trojan_add(domain, cert, key):
       "settings":{"clients":[{"password":secrets.token_urlsafe(24)}]},
       "streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":domain,"certificates":[{"certificateFile":cert,"keyFile":key}]}}})
     CFG.write_text(json.dumps(cfg,indent=2)); os.chmod(CFG,0o600)
-    print("Trojan added on TCP 8443. Its generated password is not exposed by this build; use config inspection as root.")
+    print("Trojan added on TCP 8443. Client link can be displayed with clvps-client SERVER_IP_OR_HOST.")
+
 def ws_server(port):
     from http.server import BaseHTTPRequestHandler, HTTPServer
     import socket, threading, hashlib, base64 as b64, struct
@@ -111,8 +118,78 @@ def ws_server(port):
                 client.close(); upstream.close(); t.join(timeout=1)
         def log_message(self,*a): pass
     HTTPServer(("0.0.0.0",int(port)),H).serve_forever()
+
+def client_info(server):
+    if not server or any(ch.isspace() for ch in server) or "/" in server:
+        raise SystemExit("Provide a valid server IP address or hostname.")
+    try:
+        cfg = json.loads(CFG.read_text())
+    except FileNotFoundError:
+        raise SystemExit("Xray config not found. Install/configure Xray first.")
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit("Cannot read Xray config: " + str(exc))
+    try:
+        meta = json.loads(META.read_text())
+    except FileNotFoundError:
+        meta = {}
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit("Cannot read Xray metadata: " + str(exc))
+
+    found = False
+    for inbound in cfg.get("inbounds", []):
+        protocol = inbound.get("protocol", "").lower()
+        stream = inbound.get("streamSettings", {})
+        listen = inbound.get("listen", "0.0.0.0")
+        port = inbound.get("port")
+        settings = inbound.get("settings", {})
+
+        if protocol == "vless" and stream.get("security") == "reality":
+            reality = stream.get("realitySettings", {})
+            for client in settings.get("clients", []):
+                uid = client.get("id")
+                public_key = meta.get("reality_public")
+                short_ids = reality.get("shortIds") or []
+                server_names = reality.get("serverNames") or []
+                if not (uid and public_key and short_ids and server_names and port):
+                    print("VLESS REALITY: incomplete client metadata; link not generated.")
+                    continue
+                params = {
+                    "encryption": "none", "security": "reality",
+                    "sni": server_names[0], "fp": "chrome", "pbk": public_key,
+                    "sid": short_ids[0], "type": stream.get("network", "tcp")
+                }
+                if client.get("flow"):
+                    params["flow"] = client["flow"]
+                query = urllib.parse.urlencode(params)
+                label = urllib.parse.quote(client.get("email", "PLAN B NET"), safe="")
+                print(f"VLESS REALITY: vless://{uid}@{server}:{port}?{query}#{label}")
+                found = True
+
+        elif protocol == "trojan":
+            tls = stream.get("tlsSettings", {})
+            domain = tls.get("serverName")
+            for client in settings.get("clients", []):
+                password = client.get("password")
+                if not (password and port):
+                    continue
+                host = domain or server
+                label = urllib.parse.quote("PLAN B NET Trojan", safe="")
+                print(f"Trojan: trojan://{urllib.parse.quote(password, safe='')}@{server}:{port}?security=tls&sni={urllib.parse.quote(host, safe='')}#{label}")
+                found = True
+
+        elif protocol == "vmess":
+            if listen in ("127.0.0.1", "::1", "localhost"):
+                print(f"VMess: configured on {listen}:{port} only; not publicly reachable. No public client link generated.")
+            else:
+                print("VMess: public inbound detected, but this build does not yet validate its public WebSocket front-end; no link generated.")
+
+    if not found:
+        print("No complete externally usable VLESS REALITY or Trojan client entry was found.")
+        print("Check that the required Xray public key, UUID, and TLS settings exist.")
+
 if __name__=="__main__":
     if len(sys.argv)>1 and sys.argv[1]=="xray-init": xray_init()
     elif len(sys.argv)>1 and sys.argv[1]=="trojan-add": trojan_add(*sys.argv[2:5])
     elif len(sys.argv)>1 and sys.argv[1]=="ws-server": ws_server(sys.argv[2])
-    else: raise SystemExit("Unknown command")
+    elif len(sys.argv)>1 and sys.argv[1]=="client-info" and len(sys.argv)==3: client_info(sys.argv[2])
+    else: raise SystemExit("Usage: clvpsctl.py {xray-init|trojan-add|ws-server|client-info SERVER}")
