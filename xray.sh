@@ -6,11 +6,17 @@ xray_setup() {
   bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
   command -v xray >/dev/null || { echo "Xray binary not found; stopping."; return 1; }
   mkdir -p /usr/local/etc/xray
-  python3 /usr/local/lib/clvps/clvpsctl.py xray-init
+  python3 /usr/local/lib/clvps/clvpsctl.py xray-init || { echo "Xray initialization failed; existing config was not replaced."; return 1; }
+  xray run -test -c /usr/local/etc/xray/config.json || { echo "Xray config validation failed; not restarting service."; return 1; }
   systemctl enable xray
-  systemctl restart xray
-  systemctl --no-pager --full status xray || true
-  echo "VLESS REALITY + VMess WS base config written. Retrieve client details with: clvps-client"
+  if ! systemctl restart xray; then
+    echo "Xray failed to restart. Recent service log:"
+    journalctl -u xray -n 40 --no-pager
+    return 1
+  fi
+  systemctl is-active --quiet xray || { echo "Xray is not active; check journalctl -u xray."; return 1; }
+  echo "VLESS REALITY + Vision is active. VMess remains localhost-only until its public WebSocket front-end is implemented."
+  echo "Retrieve VLESS client details with: clvps-client SERVER_IP_OR_HOST"
 }
 trojan_setup() {
   clvps_root || return
@@ -20,7 +26,9 @@ trojan_setup() {
   read -r -p "Full certificate path: " cert
   read -r -p "Full private-key path: " key
   [[ -s "$cert" && -s "$key" ]] || { echo "Certificate/key file missing or empty."; return; }
-  python3 /usr/local/lib/clvps/clvpsctl.py trojan-add "$domain" "$cert" "$key"
+  python3 /usr/local/lib/clvps/clvpsctl.py trojan-add "$domain" "$cert" "$key" || return
+  xray run -test -c /usr/local/etc/xray/config.json || { echo "Xray config test failed; not restarting."; return 1; }
   systemctl restart xray
-  echo "Trojan listener added. Ensure TCP port 443 is reachable and certificate is valid."
+  systemctl is-active --quiet xray || { echo "Xray failed to start; inspect journalctl -u xray."; return 1; }
+  echo "Trojan listener added on TCP 8443. Ensure TCP 8443 is reachable and the certificate is valid."
 }

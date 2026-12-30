@@ -1,56 +1,185 @@
 #!/usr/bin/env python3
-import json, os, secrets, subprocess, sys, uuid, base64, html
+import base64
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
 import urllib.parse
+import uuid
 from pathlib import Path
 
 CFG = Path("/usr/local/etc/xray/config.json")
 DB = Path("/var/lib/clvps/users.tsv")
 META = Path("/etc/clvps/xray-admin.json")
 
+
 def run(*cmd):
-    return subprocess.check_output(cmd, text=True).strip()
+    return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
+
+
+def parse_x25519_output(output):
+    """Accept old and current Xray x25519 text labels."""
+    values = {}
+    for line in output.replace("\r", "").splitlines():
+        if ":" not in line:
+            continue
+        label, value = line.split(":", 1)
+        key = re.sub(r"[^a-z]", "", label.lower())
+        value = value.strip()
+        if key.startswith("privatekey"):
+            values["private"] = value
+        elif key.startswith("password") or key.startswith("publickey"):
+            values["public"] = value
+
+    private = values.get("private")
+    public = values.get("public")
+    if not private or not public:
+        raise ValueError("Xray output did not contain both private and public key labels.")
+
+    def valid_key(value, name):
+        try:
+            raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        except Exception as exc:
+            raise ValueError(f"Invalid {name} encoding from Xray.") from exc
+        if len(raw) != 32:
+            raise ValueError(f"Xray {name} must decode to exactly 32 bytes.")
+        return value
+
+    return valid_key(private, "private key"), valid_key(public, "public key")
+
 
 def xray_init():
     CFG.parent.mkdir(parents=True, exist_ok=True)
     try:
-        keys = json.loads(run("xray", "x25519"))
-        private = keys.get("PrivateKey") or keys.get("privateKey")
-        public = keys.get("Password") or keys.get("PublicKey") or keys.get("publicKey")
-    except Exception as e:
-        raise SystemExit("Could not generate REALITY keys: " + str(e))
+        output = run("xray", "x25519")
+        private, public = parse_x25519_output(output)
+    except Exception as exc:
+        raise SystemExit("Could not generate/parse Xray REALITY keys: " + str(exc))
+
     uid = str(uuid.uuid4())
-    short = secrets.token_hex(4)
+    short = secrets.token_hex(8)
+    vmess_uid = str(uuid.uuid4())
     cfg = {
-      "log":{"loglevel":"warning"},
-      "inbounds":[
-        {"listen":"0.0.0.0","port":443,"protocol":"vless","settings":{"clients":[{"id":uid,"email":"admin@planbnet"}],"decryption":"none"},
-         "streamSettings":{"network":"tcp","security":"reality","realitySettings":{"show":False,"dest":"www.microsoft.com:443","serverNames":["www.microsoft.com"],"privateKey":private,"shortIds":[short]}}},
-        {"listen":"127.0.0.1","port":10000,"protocol":"vmess","settings":{"clients":[{"id":str(uuid.uuid4()),"alterId":0}],"disableInsecureEncryption":True},
-         "streamSettings":{"network":"ws","security":"none","wsSettings":{"path":"/planb-ws"}}}
+      "log": {"loglevel": "warning"},
+      "inbounds": [
+        {
+          "listen": "0.0.0.0",
+          "port": 443,
+          "protocol": "vless",
+          "settings": {
+            "clients": [{"id": uid, "email": "admin@planbnet", "flow": "xtls-rprx-vision"}],
+            "decryption": "none"
+          },
+          "streamSettings": {
+            "network": "raw",
+            "security": "reality",
+            "realitySettings": {
+              "show": False,
+              "target": "www.microsoft.com:443",
+              "serverNames": ["www.microsoft.com"],
+              "privateKey": private,
+              "shortIds": [short]
+            }
+          }
+        },
+        {
+          "listen": "127.0.0.1",
+          "port": 10000,
+          "protocol": "vmess",
+          "settings": {
+            "clients": [{"id": vmess_uid, "alterId": 0}],
+            "disableInsecureEncryption": True
+          },
+          "streamSettings": {
+            "network": "ws",
+            "security": "none",
+            "wsSettings": {"path": "/planb-ws"}
+          }
+        }
       ],
-      "outbounds":[{"protocol":"freedom","tag":"direct"},{"protocol":"blackhole","tag":"blocked"}]
+      "outbounds": [
+        {"protocol": "freedom", "tag": "direct"},
+        {"protocol": "blackhole", "tag": "blocked"}
+      ]
     }
-    CFG.write_text(json.dumps(cfg, indent=2))
-    os.chmod(CFG, 0o600)
-    meta = {"vless_uuid":uid,"reality_private":private,"reality_public":public,"short_id":short,"server_name":"www.microsoft.com","vmess_uuid":cfg["inbounds"][1]["settings"]["clients"][0]["id"]}
+
     META.parent.mkdir(parents=True, exist_ok=True)
-    META.write_text(json.dumps(meta, indent=2))
-    os.chmod(META, 0o600)
-    print("Xray config initialized. REALITY public key and IDs are stored root-only in /etc/clvps/xray-admin.json.")
+    meta = {
+      "vless_uuid": uid,
+      "reality_private": private,
+      "reality_public": public,
+      "short_id": short,
+      "server_name": "www.microsoft.com",
+      "vmess_uuid": vmess_uid
+    }
+
+    # Validate the candidate before replacing an existing working config.
+    fd, candidate = tempfile.mkstemp(prefix="clvps-xray-", suffix=".json", dir=str(CFG.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(cfg, handle, indent=2)
+            handle.write("\n")
+        os.chmod(candidate, 0o600)
+        try:
+            validation = subprocess.run(
+                ["xray", "run", "-test", "-c", candidate],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except FileNotFoundError:
+            raise SystemExit("Xray binary disappeared before configuration validation.")
+        if validation.returncode != 0:
+            raise SystemExit("Xray rejected the generated configuration; existing config was left unchanged:\n" + validation.stdout[-4000:])
+        os.replace(candidate, CFG)
+        candidate = None
+        tmp_meta = META.with_suffix(".json.tmp")
+        tmp_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        os.chmod(tmp_meta, 0o600)
+        os.replace(tmp_meta, META)
+    finally:
+        if candidate and os.path.exists(candidate):
+            os.unlink(candidate)
+
+    print("Xray config validated and installed.")
+    print("VLESS REALITY uses RAW transport with Vision flow.")
+    print("Private key and client metadata are stored root-only.")
+
 
 def trojan_add(domain, cert, key):
-    cfg=json.loads(CFG.read_text())
-    if any(i.get("protocol")=="trojan" for i in cfg["inbounds"]):
+    cfg = json.loads(CFG.read_text())
+    if any(i.get("protocol") == "trojan" for i in cfg["inbounds"]):
         raise SystemExit("Trojan inbound already exists.")
-    cfg["inbounds"].append({"listen":"0.0.0.0","port":8443,"protocol":"trojan",
-      "settings":{"clients":[{"password":secrets.token_urlsafe(24)}]},
-      "streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":domain,"certificates":[{"certificateFile":cert,"keyFile":key}]}}})
-    CFG.write_text(json.dumps(cfg,indent=2)); os.chmod(CFG,0o600)
+    cfg["inbounds"].append({
+      "listen": "0.0.0.0", "port": 8443, "protocol": "trojan",
+      "settings": {"clients": [{"password": secrets.token_urlsafe(24)}]},
+      "streamSettings": {
+        "network": "raw", "security": "tls",
+        "tlsSettings": {
+          "serverName": domain,
+          "certificates": [{"certificateFile": cert, "keyFile": key}]
+        }
+      }
+    })
+    candidate = CFG.with_suffix(".json.tmp")
+    candidate.write_text(json.dumps(cfg, indent=2) + "\n")
+    os.chmod(candidate, 0o600)
+    check = subprocess.run(["xray", "run", "-test", "-c", str(candidate)], text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if check.returncode:
+        candidate.unlink(missing_ok=True)
+        raise SystemExit("Xray rejected Trojan config; active config unchanged:\n" + check.stdout[-4000:])
+    os.replace(candidate, CFG)
     print("Trojan added on TCP 8443. Client link can be displayed with clvps-client SERVER_IP_OR_HOST.")
+
 
 def ws_server(port):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    import socket, threading, hashlib, base64 as b64, struct
+    import socket
+    import threading
+    import hashlib
+    import struct
 
     max_clients = threading.BoundedSemaphore(128)
 
@@ -68,8 +197,7 @@ def ws_server(port):
         h = recv_exact(sock, 2)
         b1, b2 = h[0], h[1]
         opcode = b1 & 0x0f
-        masked = bool(b2 & 0x80)
-        if not masked:
+        if not (b2 & 0x80):
             raise ValueError("client WebSocket frames must be masked")
         length = b2 & 0x7f
         if length == 126:
@@ -97,7 +225,7 @@ def ws_server(port):
             head = bytes([0x80 | opcode, 127]) + struct.pack("!Q", n)
         sock.sendall(head + payload)
 
-    class H(BaseHTTPRequestHandler):
+    class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
@@ -110,16 +238,16 @@ def ws_server(port):
                 client.settimeout(300)
                 key = self.headers.get("Sec-WebSocket-Key", "")
                 try:
-                    decoded_key = b64.b64decode(key, validate=True)
+                    decoded = base64.b64decode(key, validate=True)
                 except Exception:
-                    decoded_key = b""
+                    decoded = b""
                 if (self.headers.get("Upgrade", "").lower() != "websocket"
                     or "upgrade" not in self.headers.get("Connection", "").lower()
                     or self.headers.get("Sec-WebSocket-Version") != "13"
-                    or len(decoded_key) != 16):
+                    or len(decoded) != 16):
                     self.send_error(400, "Invalid WebSocket handshake")
                     return
-                accept = b64.b64encode(hashlib.sha1(
+                accept = base64.b64encode(hashlib.sha1(
                     (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
                 ).digest()).decode()
                 self.send_response(101, "Switching Protocols")
@@ -130,15 +258,15 @@ def ws_server(port):
                 upstream = socket.create_connection(("127.0.0.1", 22), timeout=10)
                 upstream.settimeout(300)
 
-                def ws_to_ssh():
+                def client_to_ssh():
                     try:
                         while True:
-                            op, data = read_frame(client)
-                            if op == 8:
+                            opcode, data = read_frame(client)
+                            if opcode == 8:
                                 break
-                            if op == 9:
+                            if opcode == 9:
                                 send_frame(client, data, 10)
-                            elif op in (1, 2, 0) and data:
+                            elif opcode in (1, 2, 0) and data:
                                 upstream.sendall(data)
                     except (OSError, ConnectionError, ValueError):
                         pass
@@ -148,8 +276,8 @@ def ws_server(port):
                         except OSError:
                             pass
 
-                t = threading.Thread(target=ws_to_ssh, daemon=True)
-                t.start()
+                thread = threading.Thread(target=client_to_ssh, daemon=True)
+                thread.start()
                 try:
                     while True:
                         data = upstream.recv(65536)
@@ -163,7 +291,7 @@ def ws_server(port):
                         client.shutdown(socket.SHUT_RDWR)
                     except OSError:
                         pass
-                    t.join(timeout=1)
+                    thread.join(timeout=1)
             except (OSError, ConnectionError):
                 pass
             finally:
@@ -178,7 +306,8 @@ def ws_server(port):
         daemon_threads = True
         allow_reuse_address = True
 
-    Server(("0.0.0.0", int(port)), H).serve_forever()
+    Server(("0.0.0.0", int(port)), Handler).serve_forever()
+
 
 def client_info(server):
     if not server or any(ch.isspace() for ch in server) or "/" in server:
@@ -214,13 +343,18 @@ def client_info(server):
                 if not (uid and public_key and short_ids and server_names and port):
                     print("VLESS REALITY: incomplete client metadata; link not generated.")
                     continue
-                params = {"encryption":"none","security":"reality","sni":server_names[0],"fp":"chrome","pbk":public_key,"sid":short_ids[0],"type":stream.get("network","tcp")}
+                params = {
+                    "encryption": "none", "security": "reality",
+                    "sni": server_names[0], "fp": "chrome", "pbk": public_key,
+                    "sid": short_ids[0], "type": stream.get("network", "raw")
+                }
                 if client.get("flow"):
                     params["flow"] = client["flow"]
                 query = urllib.parse.urlencode(params)
-                label = urllib.parse.quote(client.get("email","PLAN B NET"),safe="")
+                label = urllib.parse.quote(client.get("email", "PLAN B NET"), safe="")
                 print(f"VLESS REALITY: vless://{uid}@{server}:{port}?{query}#{label}")
                 found = True
+
         elif protocol == "trojan":
             tls = stream.get("tlsSettings", {})
             domain = tls.get("serverName")
@@ -229,11 +363,12 @@ def client_info(server):
                 if not (password and port):
                     continue
                 host = domain or server
-                label = urllib.parse.quote("PLAN B NET Trojan",safe="")
-                print(f"Trojan: trojan://{urllib.parse.quote(password,safe='')}@{server}:{port}?security=tls&sni={urllib.parse.quote(host,safe='')}#{label}")
+                label = urllib.parse.quote("PLAN B NET Trojan", safe="")
+                print(f"Trojan: trojan://{urllib.parse.quote(password, safe='')}@{server}:{port}?security=tls&sni={urllib.parse.quote(host, safe='')}#{label}")
                 found = True
+
         elif protocol == "vmess":
-            if listen in ("127.0.0.1","::1","localhost"):
+            if listen in ("127.0.0.1", "::1", "localhost"):
                 print(f"VMess: configured on {listen}:{port} only; not publicly reachable. No public client link generated.")
             else:
                 print("VMess: public inbound detected, but this build does not yet validate its public WebSocket front-end; no link generated.")
@@ -242,9 +377,15 @@ def client_info(server):
         print("No complete externally usable VLESS REALITY or Trojan client entry was found.")
         print("Check that the required Xray public key, UUID, and TLS settings exist.")
 
-if __name__=="__main__":
-    if len(sys.argv)>1 and sys.argv[1]=="xray-init": xray_init()
-    elif len(sys.argv)>1 and sys.argv[1]=="trojan-add": trojan_add(*sys.argv[2:5])
-    elif len(sys.argv)>1 and sys.argv[1]=="ws-server": ws_server(sys.argv[2])
-    elif len(sys.argv)>1 and sys.argv[1]=="client-info" and len(sys.argv)==3: client_info(sys.argv[2])
-    else: raise SystemExit("Usage: clvpsctl.py {xray-init|trojan-add|ws-server|client-info SERVER}")
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "xray-init":
+        xray_init()
+    elif len(sys.argv) > 1 and sys.argv[1] == "trojan-add":
+        trojan_add(*sys.argv[2:5])
+    elif len(sys.argv) > 1 and sys.argv[1] == "ws-server":
+        ws_server(sys.argv[2])
+    elif len(sys.argv) > 1 and sys.argv[1] == "client-info" and len(sys.argv) == 3:
+        client_info(sys.argv[2])
+    else:
+        raise SystemExit("Usage: clvpsctl.py {xray-init|trojan-add|ws-server|client-info SERVER}")
