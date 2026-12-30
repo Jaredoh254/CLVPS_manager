@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Run as root: sudo clvps-client SERVER_IP_OR_HOST"
+    exit 1
+fi
+
+exec /usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py client-info "$@"
