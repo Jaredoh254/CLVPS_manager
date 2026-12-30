@@ -1,38 +1,35 @@
-# CLVPS Manager — Phase 2 protocol module
+# CLVPS Manager 0.1 — PLAN B NET (development foundation)
 
-Brand: **PLAN B NET**
-Target: Ubuntu 24.04 LTS with the initial CLVPS bootstrap and Xray installed.
+This is the first unified development scaffold for a fresh Ubuntu 24.04 LTS VPS.
 
-## What this phase adds
+## Current scope
+- One entry-point installer (`install.sh`).
+- One management command (`clvps`).
+- Basic local SSH account create/delete/renew/list functions.
+- PLAN B NET banner.
+- Configuration and account operations are kept in separate modules.
 
-- VLESS + REALITY + Vision over TCP on port 443.
-- VMess over WebSocket (no TLS) on port 10000, path `/vmess`.
-- Automatic UUID, REALITY key pair, short ID and client-link generation.
-- Xray config validation before service restart, with a backup of the previous config.
+## Not implemented in this build
+- Dropbear 2019.78 build/service integration.
+- Xray installation and VMess/VLESS/Trojan inbounds.
+- SSH WebSocket.
+- Per-protocol customer identities and client links.
+- Connection quotas, bandwidth accounting, backups/restores, TLS automation.
 
-## Install
+This is a development foundation, **not a production VPN installer**. Do not run it on a server carrying active services. Test only on a disposable Ubuntu 24.04 VM after reviewing the scripts.
 
-Run as root on the target VPS:
-
+## Install (development test only)
 ```bash
-bash install-phase2.sh
+sudo bash install.sh
 ```
 
-Then:
-
+Then run:
 ```bash
-clvps-protocols show
-clvps-protocols links
+clvps
 ```
 
-Allow inbound TCP 443 and 10000 in the provider firewall and UFW (if enabled).
-
-## Important limitations
-
-- This is a Phase 2 add-on, not the complete CLVPS Manager.
-- It intentionally replaces the Xray config with the two CLVPS inbounds after backing up the previous config. Do not run it if you have custom Xray inbounds you need to preserve.
-- It creates one shared UUID for initial protocol testing. Multi-user protocol account management is a later integration task.
-- VMess WebSocket here is unencrypted. Use only for testing or behind a properly configured TLS reverse proxy; do not expose sensitive traffic over untrusted networks.
-- Trojan/TLS is not enabled because a valid domain and trusted certificate are required for a safe default.
-- SSH WebSocket is not included in this phase.
-- No claim of production readiness is made until tested on a clean Ubuntu 24.04 VPS and from external client networks.
+## Safety notes
+- The installer does not alter SSH daemon ports or firewall rules.
+- It does not overwrite Xray configuration or install/restart Xray.
+- Account deletion removes the selected user's home directory (`userdel -r`).
+- Use only on a fresh test VPS until the remaining modules and end-to-end tests are complete.
