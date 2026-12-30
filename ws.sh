@@ -17,11 +17,13 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
+LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable --now clvps-ws
   systemctl --no-pager --full status clvps-ws || true
-  echo "WebSocket bridge installed on TCP $port; it forwards to local SSH port 22."
+  echo "WebSocket bridge installed on TCP $port; OpenSSH still enforces SSH password/key authentication on port 22."
+  echo "The bridge applies handshake validation, frame-size limits and a concurrent-session limit."
 }

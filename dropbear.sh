@@ -6,6 +6,7 @@ dropbear_setup() {
   echo "It uses port 2222 and does not change OpenSSH or port 22."
   read -r -p "Continue? [y/N]: " yn
   [[ "$yn" =~ ^[Yy]$ ]] || return
+  local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
   cd "$tmp"
@@ -13,15 +14,21 @@ dropbear_setup() {
   tar -xjf dropbear.tar.bz2
   cd dropbear-2019.78
   ./configure --prefix=/usr/local --disable-zlib
-  make -j"$(nproc)"
-  install -m 0755 dropbear /usr/local/sbin/dropbear-2019.78
+  make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
+  [[ -x ./dropbear && -x ./dropbearkey ]] || { echo "Build did not produce both required binaries; refusing to install."; return 1; }
+  install -m 0755 ./dropbear /usr/local/sbin/dropbear-2019.78
+  install -m 0755 ./dropbearkey /usr/local/bin/dropbearkey
   mkdir -p /etc/dropbear
-  [[ -s /etc/dropbear/dropbear_rsa_host_key ]] || /usr/local/bin/dropbearkey -t rsa -s 3072 -f /etc/dropbear/dropbear_rsa_host_key
+  if [[ ! -s /etc/dropbear/dropbear_rsa_host_key ]]; then
+    /usr/local/bin/dropbearkey -t rsa -s 3072 -f /etc/dropbear/dropbear_rsa_host_key
+  fi
+  chmod 0600 /etc/dropbear/dropbear_rsa_host_key
   cat >/etc/systemd/system/clvps-dropbear.service <<'EOF'
 [Unit]
 Description=PLAN B NET Dropbear 2019.78 SSH
 After=network.target
 [Service]
+Type=simple
 ExecStart=/usr/local/sbin/dropbear-2019.78 -F -E -p 2222 -r /etc/dropbear/dropbear_rsa_host_key
 Restart=on-failure
 RestartSec=3
