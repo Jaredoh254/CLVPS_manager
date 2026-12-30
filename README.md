@@ -1,53 +1,38 @@
-# CLVPS Manager — PLAN B NET
+# CLVPS Manager — Phase 2 protocol module
 
-**Target:** Fresh Ubuntu 24.04 LTS VPS.
+Brand: **PLAN B NET**
+Target: Ubuntu 24.04 LTS with the initial CLVPS bootstrap and Xray installed.
 
-## Current status
+## What this phase adds
 
-This repository package is an initial, deliberately conservative bootstrap—not yet the complete VPN panel described in the project plan.
-
-Implemented:
-- Installs OpenSSH without changing its port 22 configuration.
-- Builds and installs upstream Dropbear **2019.78** from source.
-- Runs Dropbear on port **109** as `clvps-dropbear.service`.
-- Sets the login banner to **PLAN B NET / IS THE DEVELOPER**.
-- Installs Xray-core.
-- Provides `clvps` menu for SSH user create/delete/renew/list, public-IP display and service status.
-
-Not implemented yet:
-- VMess, VLESS and Trojan inbound provisioning and client-link generation.
-- SSH WebSocket proxy.
-- Domain/TLS automation and Trojan certificate lifecycle.
-- Connection limits, bandwidth accounting, IP migration automation, backup/restore.
-- A verified unattended upgrade path.
-
-Do not use this as a production all-protocol installer until those pieces are completed and tested.
+- VLESS + REALITY + Vision over TCP on port 443.
+- VMess over WebSocket (no TLS) on port 10000, path `/vmess`.
+- Automatic UUID, REALITY key pair, short ID and client-link generation.
+- Xray config validation before service restart, with a backup of the previous config.
 
 ## Install
 
-Use a clean Ubuntu 24.04 LTS VPS. The installer refuses to proceed if nginx, xray or stunnel4 is already active. It does not automatically alter UFW/security-group rules.
-
-Upload `install.sh` to the public GitHub repository, then run:
+Run as root on the target VPS:
 
 ```bash
-apt-get update && apt-get install -y curl && bash <(curl -fsSL https://raw.githubusercontent.com/Jaredoh254/CLVPS_manager/main/install.sh)
+bash install-phase2.sh
 ```
 
-After installation:
+Then:
 
 ```bash
-clvps
+clvps-protocols show
+clvps-protocols links
 ```
 
-Ports:
-- OpenSSH: 22
-- Dropbear 2019.78: 109
+Allow inbound TCP 443 and 10000 in the provider firewall and UFW (if enabled).
 
-Keep port 22 available until you have tested Dropbear from a second SSH session. Ensure your VPS provider firewall permits TCP 109 before relying on it.
+## Important limitations
 
-## Security notes
-
-- Use strong, unique passwords.
-- Do not expose management endpoints or admin credentials.
-- The banner is informational and is not an authentication control.
-- IP-only TLS is not equivalent to a publicly trusted domain certificate. Trojan/TLS should be enabled only after a valid certificate strategy is selected.
+- This is a Phase 2 add-on, not the complete CLVPS Manager.
+- It intentionally replaces the Xray config with the two CLVPS inbounds after backing up the previous config. Do not run it if you have custom Xray inbounds you need to preserve.
+- It creates one shared UUID for initial protocol testing. Multi-user protocol account management is a later integration task.
+- VMess WebSocket here is unencrypted. Use only for testing or behind a properly configured TLS reverse proxy; do not expose sensitive traffic over untrusted networks.
+- Trojan/TLS is not enabled because a valid domain and trusted certificate are required for a safe default.
+- SSH WebSocket is not included in this phase.
+- No claim of production readiness is made until tested on a clean Ubuntu 24.04 VPS and from external client networks.
