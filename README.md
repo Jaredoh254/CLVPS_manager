@@ -1,35 +1,22 @@
-# CLVPS Manager 0.1 — PLAN B NET (development foundation)
+# CLVPS Manager — development foundation
 
-This is the first unified development scaffold for a fresh Ubuntu 24.04 LTS VPS.
+Brand: PLAN B NET
 
-## Current scope
-- One entry-point installer (`install.sh`).
-- One management command (`clvps`).
-- Basic local SSH account create/delete/renew/list functions.
-- PLAN B NET banner.
-- Configuration and account operations are kept in separate modules.
+This package is a **development foundation only**, not the complete VPN installer.
+It currently provides basic local SSH account management and a terminal menu.
 
-## Not implemented in this build
-- Dropbear 2019.78 build/service integration.
-- Xray installation and VMess/VLESS/Trojan inbounds.
-- SSH WebSocket.
-- Per-protocol customer identities and client links.
-- Connection quotas, bandwidth accounting, backups/restores, TLS automation.
+Not yet implemented or production-tested: Dropbear 2019.78 integration, SSH WebSocket,
+VMess, VLESS, Trojan, TLS automation, client-link generation, connection limits,
+automated expiry enforcement, backups/restores, and full monitoring.
 
-This is a development foundation, **not a production VPN installer**. Do not run it on a server carrying active services. Test only on a disposable Ubuntu 24.04 VM after reviewing the scripts.
-
-## Install (development test only)
+## Install
+On a fresh Ubuntu 24.04 VPS, as root, after reviewing these scripts:
 ```bash
-sudo bash install.sh
-```
-
-Then run:
-```bash
+chmod +x install.sh clvps.sh syntax-check.sh
+./syntax-check.sh
+./install.sh
 clvps
 ```
 
-## Safety notes
-- The installer does not alter SSH daemon ports or firewall rules.
-- It does not overwrite Xray configuration or install/restart Xray.
-- Account deletion removes the selected user's home directory (`userdel -r`).
-- Use only on a fresh test VPS until the remaining modules and end-to-end tests are complete.
+The installer does not change SSH ports, firewall rules, or restart SSH services.
+Do not run the legacy `install-phase2.sh`; it is not part of this package.

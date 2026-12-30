@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
-cd "$(dirname "$0")/.."
-bash -n install.sh clvps lib/core.sh modules/ssh_accounts.sh
+set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+for f in install.sh clvps.sh core.sh ssh_accounts.sh; do
+  bash -n "$SCRIPT_DIR/$f"
+done
 echo "Shell syntax checks passed."
