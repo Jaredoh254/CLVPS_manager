@@ -21,7 +21,7 @@ clvps_server_info() {
 
 clvps_status() {
   echo "CLVPS 0.1 — DEVELOPMENT FOUNDATION"
-  echo "SSH account module: installed"
+  echo "SSH account module: included"
   echo "Dropbear 2019.78: NOT IMPLEMENTED"
   echo "Xray / VMess / VLESS / Trojan: NOT IMPLEMENTED"
   echo "SSH WebSocket: NOT IMPLEMENTED"
