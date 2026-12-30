@@ -1,44 +1,46 @@
 #!/usr/bin/env bash
-CLVPS_USERS_FILE="/var/lib/clvps/managed-users"
-clvps_init_db() {
-  install -d -m 0700 /var/lib/clvps
-  touch "$CLVPS_USERS_FILE"
-  chmod 0600 "$CLVPS_USERS_FILE"
+source /usr/local/lib/clvps/core.sh
+ssh_create() {
+  clvps_root || return
+  read -r -p "Username: " u
+  clvps_valid_user "$u" || { echo "Invalid username (3-32 chars; letters/numbers/._-)."; return; }
+  id "$u" &>/dev/null && { echo "User already exists."; return; }
+  read -r -s -p "Password: " p; echo
+  [[ ${#p} -ge 10 ]] || { echo "Use at least 10 characters."; return; }
+  read -r -p "Validity in days [30]: " days; days=${days:-30}
+  [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( days > 0 && days <= 3650 )) || { echo "Invalid days."; return; }
+  useradd -m -s /bin/bash "$u"
+  printf '%s:%s\n' "$u" "$p" | chpasswd
+  chage -E "$(date -d "+$days days" +%F)" "$u"
+  unset p
+  printf '%s\t%s\t%s\n' "$u" "$(date -d "+$days days" +%F)" "ssh" >> "$CLVPS_DB"
+  chmod 0600 "$CLVPS_DB"
+  echo "Created SSH account: $u (expires in $days days)."
 }
-clvps_create_user() {
-  clvps_init_db
-  read -r -p "Username: " username
-  clvps_valid_username "$username" || { echo "Invalid username."; return 1; }
-  id "$username" >/dev/null 2>&1 && { echo "User already exists."; return 1; }
-  read -r -s -p "Password: " password; echo
-  [[ -n "$password" ]] || { echo "Password cannot be empty."; return 1; }
-  useradd -m -s /bin/bash "$username"
-  printf '%s:%s\n' "$username" "$password" | chpasswd
-  unset password
-  printf '%s\n' "$username" >> "$CLVPS_USERS_FILE"
-  echo "SSH account created: $username"
+ssh_delete() {
+  clvps_root || return
+  read -r -p "Username to delete: " u
+  clvps_valid_user "$u" || { echo "Invalid username."; return; }
+  id "$u" &>/dev/null || { echo "No such system user."; return; }
+  [[ "$u" == root ]] && { echo "Refusing to delete root."; return; }
+  userdel -r "$u"
+  awk -F '\t' -v u="$u" '$1 != u' "$CLVPS_DB" > "$CLVPS_DB.tmp" && mv "$CLVPS_DB.tmp" "$CLVPS_DB"
+  echo "Deleted $u."
 }
-clvps_delete_user() {
-  clvps_init_db
-  read -r -p "Username to delete: " username
-  clvps_valid_username "$username" || { echo "Invalid username."; return 1; }
-  grep -Fxq "$username" "$CLVPS_USERS_FILE" || { echo "Not a CLVPS-managed user."; return 1; }
-  userdel -r "$username"
-  grep -Fvx "$username" "$CLVPS_USERS_FILE" > "$CLVPS_USERS_FILE.tmp" || true
-  mv "$CLVPS_USERS_FILE.tmp" "$CLVPS_USERS_FILE"
-  chmod 0600 "$CLVPS_USERS_FILE"
-  echo "Deleted: $username"
+ssh_renew() {
+  clvps_root || return
+  read -r -p "Username: " u
+  id "$u" &>/dev/null || { echo "No such system user."; return; }
+  read -r -p "Add how many days? [30]: " days; days=${days:-30}
+  [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( days > 0 && days <= 3650 )) || { echo "Invalid days."; return; }
+  chage -E "$(date -d "+$days days" +%F)" "$u"
+  echo "Expiry updated to $(date -d "+$days days" +%F)."
 }
-clvps_renew_user() {
-  clvps_init_db
-  read -r -p "Username to renew/unlock: " username
-  clvps_valid_username "$username" || { echo "Invalid username."; return 1; }
-  grep -Fxq "$username" "$CLVPS_USERS_FILE" || { echo "Not a CLVPS-managed user."; return 1; }
-  passwd -u "$username"
-  chage -E -1 "$username"
-  echo "Account unlocked; no expiry scheduler is implemented in this development version."
-}
-clvps_list_users() {
-  clvps_init_db
-  if [[ -s "$CLVPS_USERS_FILE" ]]; then cat "$CLVPS_USERS_FILE"; else echo "No managed accounts."; fi
+ssh_list() {
+  printf '%-22s %-15s %-10s\n' USER EXPIRES STATUS
+  while IFS=$'\t' read -r u exp kind; do
+    [[ -n "${u:-}" ]] || continue
+    status="$(passwd -S "$u" 2>/dev/null | awk '{print $2}' || echo unknown)"
+    printf '%-22s %-15s %-10s\n' "$u" "$exp" "$status"
+  done < "$CLVPS_DB"
 }

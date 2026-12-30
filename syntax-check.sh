@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-set -euo pipefail
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-for f in install.sh clvps.sh core.sh ssh_accounts.sh; do
-  bash -n "$SCRIPT_DIR/$f"
+set -Eeuo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+failed=0
+for f in install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh syntax-check.sh; do
+  if bash -n "$f"; then echo "OK bash: $f"; else failed=1; fi
 done
-echo "Shell syntax checks passed."
+python3 -m py_compile clvpsctl.py && echo "OK python: clvpsctl.py" || failed=1
+(( failed == 0 )) || exit 1
+echo "Syntax checks passed. This does not prove live protocol connectivity."

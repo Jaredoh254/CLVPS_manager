@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-clvps_banner() {
-  printf '\n====================================\n'
-  printf '          PLAN B NET\n'
-  printf '       IS THE DEVELOPER\n'
-  printf '       POWERED BY PLAN B NET\n'
-  printf '====================================\n\n'
-}
-clvps_valid_username() {
-  [[ "${1:-}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]
+CLVPS_LIB="/usr/local/lib/clvps"
+CLVPS_DB="/var/lib/clvps/users.tsv"
+CLVPS_CFG="/etc/clvps/config"
+clvps_root() { [[ $EUID -eq 0 ]] || { echo "Please run clvps as root."; return 1; }; }
+clvps_pause() { read -r -p "Press Enter to continue..." _; }
+clvps_valid_user() { [[ "${1:-}" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{2,31}$ ]]; }
+clvps_random_hex() { openssl rand -hex "${1:-8}"; }
+clvps_info() {
+  echo "===== PLAN B NET / CLVPS ====="
+  . /etc/os-release 2>/dev/null || true
+  echo "OS: ${PRETTY_NAME:-unknown}"
+  echo "Kernel: $(uname -r)"
+  echo "Uptime: $(uptime -p 2>/dev/null || true)"
+  echo "Disk: $(df -h / | awk 'NR==2 {print $3 " used / " $4 " free (" $5 ")"}')"
+  echo "Memory: $(free -h | awk '/Mem:/ {print $3 " used / " $2 " total"}')"
+  echo "Xray: $(systemctl is-active xray 2>/dev/null || echo not-installed)"
+  echo "SSH: $(systemctl is-active ssh 2>/dev/null || echo unknown)"
+  echo "Dropbear: $(systemctl is-active dropbear 2>/dev/null || echo not-installed)"
+  echo "PLAN B NET IS THE DEVELOPER"
 }
