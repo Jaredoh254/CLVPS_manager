@@ -15,8 +15,11 @@ xray_setup() {
     return 1
   fi
   systemctl is-active --quiet xray || { echo "Xray is not active; check journalctl -u xray."; return 1; }
-  echo "VLESS REALITY + Vision is active. VMess remains localhost-only until its public WebSocket front-end is implemented."
-  echo "Retrieve VLESS client details with: clvps-client SERVER_IP_OR_HOST"
+  echo "VLESS REALITY + Vision: TCP 443."
+  echo "VMess WebSocket: TCP 8081, path /planb-ws."
+  echo "SSH WebSocket default: TCP 8080 (separate listener)."
+  echo "If UFW is active, allow TCP 443 and 8081. Only open 8080 when SSH WebSocket is installed."
+  echo "Client details: clvps-client SERVER_IP_OR_HOST"
 }
 trojan_setup() {
   clvps_root || return

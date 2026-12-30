@@ -51,6 +51,21 @@ def parse_x25519_output(output):
     return valid_key(private, "private key"), valid_key(public, "public key")
 
 
+def backup_file(path, label):
+    """Keep a root-only timestamped copy before replacing an existing file."""
+    import shutil
+    if not path.exists():
+        return None
+    backup_dir = Path("/var/backups/clvps")
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = __import__("datetime").datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    target = backup_dir / f"{label}-{stamp}.bak"
+    shutil.copy2(path, target)
+    os.chmod(target, 0o600)
+    return target
+
+
+
 def xray_init():
     CFG.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -62,98 +77,161 @@ def xray_init():
     uid = str(uuid.uuid4())
     short = secrets.token_hex(8)
     vmess_uid = str(uuid.uuid4())
-    cfg = {
-      "log": {"loglevel": "warning"},
-      "inbounds": [
-        {
-          "listen": "0.0.0.0",
-          "port": 443,
-          "protocol": "vless",
-          "settings": {
-            "clients": [{"id": uid, "email": "admin@planbnet", "flow": "xtls-rprx-vision"}],
-            "decryption": "none"
-          },
-          "streamSettings": {
-            "network": "raw",
-            "security": "reality",
-            "realitySettings": {
-              "show": False,
-              "target": "www.microsoft.com:443",
-              "serverNames": ["www.microsoft.com"],
-              "privateKey": private,
-              "shortIds": [short]
-            }
-          }
-        },
-        {
-          "listen": "127.0.0.1",
-          "port": 10000,
-          "protocol": "vmess",
-          "settings": {
-            "clients": [{"id": vmess_uid, "alterId": 0}],
-            "disableInsecureEncryption": True
-          },
-          "streamSettings": {
-            "network": "ws",
-            "security": "none",
-            "wsSettings": {"path": "/planb-ws"}
-          }
+
+    # Preserve unrelated settings and services already present in Xray.
+    if CFG.exists():
+        try:
+            cfg = json.loads(CFG.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise SystemExit("Existing Xray config is unreadable; it was not changed: " + str(exc))
+        if not isinstance(cfg, dict):
+            raise SystemExit("Existing Xray config is not a JSON object; it was not changed.")
+    else:
+        cfg = {"log": {"loglevel": "warning"}, "inbounds": [], "outbounds": [
+            {"protocol": "freedom", "tag": "direct"},
+            {"protocol": "blackhole", "tag": "blocked"}
+        ]}
+
+    inbounds = cfg.setdefault("inbounds", [])
+    if not isinstance(inbounds, list):
+        raise SystemExit("Existing Xray inbounds is not a list; config left unchanged.")
+
+    kept = []
+    for inbound in inbounds:
+        protocol = str(inbound.get("protocol", "")).lower()
+        stream = inbound.get("streamSettings", {})
+        port = inbound.get("port")
+        path = (stream.get("wsSettings") or {}).get("path", "")
+        is_managed_reality = protocol == "vless" and stream.get("security") == "reality" and port == 443
+        is_managed_vmess = protocol == "vmess" and path == "/planb-ws"
+        if not (is_managed_reality or is_managed_vmess):
+            kept.append(inbound)
+
+    reality_inbound = {
+      "tag": "clvps-vless-reality",
+      "listen": "0.0.0.0",
+      "port": 443,
+      "protocol": "vless",
+      "settings": {
+        "clients": [{"id": uid, "email": "admin@planbnet", "flow": "xtls-rprx-vision"}],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "show": False,
+          "target": "www.microsoft.com:443",
+          "serverNames": ["www.microsoft.com"],
+          "privateKey": private,
+          "shortIds": [short]
         }
-      ],
-      "outbounds": [
-        {"protocol": "freedom", "tag": "direct"},
-        {"protocol": "blackhole", "tag": "blocked"}
-      ]
+      }
     }
 
+    # Public VMess WS listener uses 8081; SSH WebSocket defaults to 8080.
+    vmess_inbound = {
+      "tag": "clvps-vmess-ws",
+      "listen": "0.0.0.0",
+      "port": 8081,
+      "protocol": "vmess",
+      "settings": {
+        "clients": [{"id": vmess_uid, "alterId": 0, "email": "admin@planbnet"}],
+        "disableInsecureEncryption": True
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "none",
+        "wsSettings": {"path": "/planb-ws"}
+      }
+    }
+    cfg["inbounds"] = kept + [reality_inbound, vmess_inbound]
+    cfg.setdefault("outbounds", [
+        {"protocol": "freedom", "tag": "direct"},
+        {"protocol": "blackhole", "tag": "blocked"}
+    ])
+
     META.parent.mkdir(parents=True, exist_ok=True)
-    meta = {
+    old_meta = {}
+    if META.exists():
+        try:
+            old_meta = json.loads(META.read_text(encoding="utf-8"))
+            if not isinstance(old_meta, dict):
+                old_meta = {}
+        except Exception as exc:
+            raise SystemExit("Existing Xray metadata is unreadable; no files changed: " + str(exc))
+    meta = dict(old_meta)
+    meta.update({
       "vless_uuid": uid,
       "reality_private": private,
       "reality_public": public,
       "short_id": short,
       "server_name": "www.microsoft.com",
-      "vmess_uuid": vmess_uid
-    }
+      "vmess_uuid": vmess_uid,
+      "vmess_port": 8081,
+      "vmess_path": "/planb-ws"
+    })
 
-    # Validate the candidate before replacing an existing working config.
     fd, candidate = tempfile.mkstemp(prefix="clvps-xray-", suffix=".json", dir=str(CFG.parent))
+    meta_tmp = META.with_suffix(".json.tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(cfg, handle, indent=2)
             handle.write("\n")
         os.chmod(candidate, 0o600)
-        try:
-            validation = subprocess.run(
-                ["xray", "run", "-test", "-c", candidate],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
-            )
-        except FileNotFoundError:
-            raise SystemExit("Xray binary disappeared before configuration validation.")
+        validation = subprocess.run(
+            ["xray", "run", "-test", "-c", candidate],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
         if validation.returncode != 0:
-            raise SystemExit("Xray rejected the generated configuration; existing config was left unchanged:\n" + validation.stdout[-4000:])
-        os.replace(candidate, CFG)
-        candidate = None
-        tmp_meta = META.with_suffix(".json.tmp")
-        tmp_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-        os.chmod(tmp_meta, 0o600)
-        os.replace(tmp_meta, META)
+            raise SystemExit("Xray rejected the candidate config; existing config was left unchanged:\n" + validation.stdout[-4000:])
+
+        meta_tmp.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        os.chmod(meta_tmp, 0o600)
+
+        # Back up both current files before either is replaced.
+        cfg_backup = backup_file(CFG, "xray-config")
+        meta_backup = backup_file(META, "xray-metadata")
+        try:
+            os.replace(candidate, CFG)
+            candidate = None
+            os.replace(meta_tmp, META)
+        except Exception:
+            import shutil
+            if cfg_backup and cfg_backup.exists():
+                shutil.copy2(cfg_backup, CFG)
+            elif CFG.exists():
+                CFG.unlink()
+            if meta_backup and meta_backup.exists():
+                shutil.copy2(meta_backup, META)
+            raise
+
     finally:
         if candidate and os.path.exists(candidate):
             os.unlink(candidate)
+        if meta_tmp.exists():
+            meta_tmp.unlink()
 
-    print("Xray config validated and installed.")
-    print("VLESS REALITY uses RAW transport with Vision flow.")
-    print("Private key and client metadata are stored root-only.")
+    print("Xray configuration validated and installed.")
+    print("VLESS REALITY + Vision: TCP 443.")
+    print("VMess WebSocket: public TCP 8081, path /planb-ws.")
+    print("Existing unrelated Xray inbounds/outbounds were preserved.")
+    print("Existing config and metadata backups are in /var/backups/clvps/ (when prior files existed).")
+
 
 
 def trojan_add(domain, cert, key):
-    cfg = json.loads(CFG.read_text())
-    if any(i.get("protocol") == "trojan" for i in cfg["inbounds"]):
-        raise SystemExit("Trojan inbound already exists.")
-    cfg["inbounds"].append({
+    try:
+        cfg = json.loads(CFG.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise SystemExit("Cannot read current Xray config: " + str(exc))
+    if any(i.get("protocol") == "trojan" for i in cfg.get("inbounds", [])):
+        raise SystemExit("Trojan inbound already exists; refusing to create a duplicate.")
+    password = secrets.token_urlsafe(24)
+    cfg.setdefault("inbounds", []).append({
+      "tag": "clvps-trojan",
       "listen": "0.0.0.0", "port": 8443, "protocol": "trojan",
-      "settings": {"clients": [{"password": secrets.token_urlsafe(24)}]},
+      "settings": {"clients": [{"password": password}]},
       "streamSettings": {
         "network": "raw", "security": "tls",
         "tlsSettings": {
@@ -162,16 +240,23 @@ def trojan_add(domain, cert, key):
         }
       }
     })
-    candidate = CFG.with_suffix(".json.tmp")
-    candidate.write_text(json.dumps(cfg, indent=2) + "\n")
-    os.chmod(candidate, 0o600)
-    check = subprocess.run(["xray", "run", "-test", "-c", str(candidate)], text=True,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if check.returncode:
-        candidate.unlink(missing_ok=True)
-        raise SystemExit("Xray rejected Trojan config; active config unchanged:\n" + check.stdout[-4000:])
-    os.replace(candidate, CFG)
-    print("Trojan added on TCP 8443. Client link can be displayed with clvps-client SERVER_IP_OR_HOST.")
+    fd, candidate = tempfile.mkstemp(prefix="clvps-trojan-", suffix=".json", dir=str(CFG.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(cfg, handle, indent=2)
+            handle.write("\n")
+        os.chmod(candidate, 0o600)
+        check = subprocess.run(["xray", "run", "-test", "-c", candidate], text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if check.returncode:
+            raise SystemExit("Xray rejected Trojan config; active config unchanged:\n" + check.stdout[-4000:])
+        backup_file(CFG, "xray-config")
+        os.replace(candidate, CFG)
+        candidate = None
+    finally:
+        if candidate and os.path.exists(candidate):
+            os.unlink(candidate)
+    print("Trojan added on TCP 8443. Client link: clvps-client SERVER_IP_OR_HOST")
 
 
 def ws_server(port):
@@ -309,6 +394,7 @@ def ws_server(port):
     Server(("0.0.0.0", int(port)), Handler).serve_forever()
 
 
+
 def client_info(server):
     if not server or any(ch.isspace() for ch in server) or "/" in server:
         raise SystemExit("Provide a valid server IP address or hostname.")
@@ -341,7 +427,6 @@ def client_info(server):
                 short_ids = reality.get("shortIds") or []
                 server_names = reality.get("serverNames") or []
                 if not (uid and public_key and short_ids and server_names and port):
-                    print("VLESS REALITY: incomplete client metadata; link not generated.")
                     continue
                 params = {
                     "encryption": "none", "security": "reality",
@@ -353,6 +438,39 @@ def client_info(server):
                 query = urllib.parse.urlencode(params)
                 label = urllib.parse.quote(client.get("email", "PLAN B NET"), safe="")
                 print(f"VLESS REALITY: vless://{uid}@{server}:{port}?{query}#{label}")
+                found = True
+
+        elif protocol == "vmess":
+            ws = stream.get("wsSettings", {})
+            path = ws.get("path", "")
+            if not (port and path and settings.get("clients")):
+                continue
+            if listen in ("127.0.0.1", "::1", "localhost"):
+                print(f"VMess is localhost-only on {listen}:{port}; no public link generated.")
+                continue
+            for client in settings.get("clients", []):
+                uid = client.get("id")
+                if not uid:
+                    continue
+                vmess_config = {
+                    "v": "2",
+                    "ps": client.get("email", "PLAN B NET VMess"),
+                    "add": server,
+                    "port": str(port),
+                    "id": uid,
+                    "aid": str(client.get("alterId", 0)),
+                    "scy": "auto",
+                    "net": "ws",
+                    "type": "none",
+                    "host": ws.get("host", ""),
+                    "path": path,
+                    "tls": "",
+                    "sni": "",
+                    "alpn": "",
+                    "fp": ""
+                }
+                encoded = base64.b64encode(json.dumps(vmess_config, separators=(",", ":")).encode()).decode()
+                print("VMess WebSocket: vmess://" + encoded)
                 found = True
 
         elif protocol == "trojan":
@@ -367,25 +485,7 @@ def client_info(server):
                 print(f"Trojan: trojan://{urllib.parse.quote(password, safe='')}@{server}:{port}?security=tls&sni={urllib.parse.quote(host, safe='')}#{label}")
                 found = True
 
-        elif protocol == "vmess":
-            if listen in ("127.0.0.1", "::1", "localhost"):
-                print(f"VMess: configured on {listen}:{port} only; not publicly reachable. No public client link generated.")
-            else:
-                print("VMess: public inbound detected, but this build does not yet validate its public WebSocket front-end; no link generated.")
-
     if not found:
-        print("No complete externally usable VLESS REALITY or Trojan client entry was found.")
-        print("Check that the required Xray public key, UUID, and TLS settings exist.")
+        print("No complete externally usable VLESS REALITY, VMess WS, or Trojan client entry was found.")
+        print("Check that the Xray service is configured and the required client metadata exists.")
 
-
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "xray-init":
-        xray_init()
-    elif len(sys.argv) > 1 and sys.argv[1] == "trojan-add":
-        trojan_add(*sys.argv[2:5])
-    elif len(sys.argv) > 1 and sys.argv[1] == "ws-server":
-        ws_server(sys.argv[2])
-    elif len(sys.argv) > 1 and sys.argv[1] == "client-info" and len(sys.argv) == 3:
-        client_info(sys.argv[2])
-    else:
-        raise SystemExit("Usage: clvpsctl.py {xray-init|trojan-add|ws-server|client-info SERVER}")
