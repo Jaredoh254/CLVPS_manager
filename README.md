@@ -19,7 +19,7 @@ Open the relevant TCP ports in both the VPS firewall and provider firewall. Do n
 
 ## Installation status
 
-This repository is still under development and is not certified for production use. The current installer deploys the management foundation; it does not automatically configure every service. Syntax checks do not prove live service startup, authentication, expiry enforcement, client links, or WebSocket interoperability.
+This repository is still under development and is not certified for production use. The installer deploys the management foundation and menu modules. Protocol services remain explicitly configured from the menu; SSH TLS requires a domain certificate and user-supplied hostname. Syntax checks do not prove live service startup, authentication, expiry enforcement, client links, or WebSocket interoperability.
 
 Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimental scripts on a production server.
 
@@ -31,6 +31,7 @@ Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimenta
 - `xray.sh` — Xray and optional Trojan setup.
 - `ssh_accounts.sh` — SSH account operations.
 - `ws.sh` — SSH WebSocket service.
+- `tls.sh` — Stunnel and HAProxy shared TCP 443 setup (requires Dropbear, Xray and a valid SSH TLS certificate).
 - `dropbear.sh` — Dropbear 2019.78 setup.
 - `core.sh` — shared helpers.
 - `syntax-check.sh` — syntax-only checks.
@@ -50,7 +51,7 @@ Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER*
 
 - Runtime-test Dropbear 2019.78 compilation, localhost-only service startup, PAM authentication, and account expiry.
 - Verify the SSH WebSocket bridge on TCP 80 authenticates through Dropbear 2019.78 rather than OpenSSH.
-- Implement and test Stunnel-to-Dropbear TLS and a compatible SNI/TLS multiplexer before sharing TCP 443 with VLESS REALITY.
+- Runtime-test Stunnel-to-Dropbear TLS and HAProxy SNI routing on a clean VPS; unknown SNI is rejected.
 - Test SSH WebSocket handshakes, frame handling, and common client compatibility.
 - Customer connection policy: accounts start with UNLIMITED simultaneous connections per customer; no per-customer cap is applied by the manager. This is separate from server-wide resource or service safeguards. Configurable per-customer limits may be added later. Verify account expiry end-to-end.
 - Verify Xray protocol configuration against the installed Xray release.
