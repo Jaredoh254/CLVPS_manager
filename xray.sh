@@ -19,7 +19,8 @@ xray_setup() {
         journalctl -u xray -n 50 --no-pager
         clvps_die "Xray did not start."
     }
-    echo "Xray is active: VLESS REALITY TCP 443; VMess WS TCP 8081 path /planb-ws."
+    if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 8081/tcp; fi
+    echo "Xray is active: VLESS REALITY backend 127.0.0.1:1443 (public TCP 443 via HAProxy); VMess WS TCP 8081 path /planb-ws."
     echo "SSH WebSocket uses TCP 80 and forwards SSH sessions to Dropbear 2019.78. Open the required ports in your firewall."
 }
 
