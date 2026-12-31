@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise shared public TCP 443 with real Stunnel and Xray backends."""
-import socket, ssl, subprocess, tempfile, threading, time, unittest
+import socket, ssl, subprocess, tempfile, threading, time, unittest, shutil
 from pathlib import Path
 
 
@@ -10,6 +10,7 @@ def free_port():
         return sock.getsockname()[1]
 
 
+@unittest.skipUnless(shutil.which('xray'), 'Xray binary is installed in the dedicated runtime CI job')
 class Shared443RuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
