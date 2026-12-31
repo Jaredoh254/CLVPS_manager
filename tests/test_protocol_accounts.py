@@ -73,6 +73,20 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         self.assertEqual(record["client"]["email"], "orphan")
         self.assertEqual(self.read_config()["inbounds"][1]["settings"]["clients"], [])
 
+    def test_expired_orphaned_account_can_be_deleted(self):
+        ctl.PROTOCOL_DB.parent.mkdir(parents=True, exist_ok=True)
+        ctl.save_protocol_db({
+            "trojan:former": {
+                "expires": "2000-01-01",
+                "disabled": True,
+                "client": {"email": "former", "password": "test-secret"}
+            }
+        })
+
+        ctl.protocol_account("delete", "trojan", "former")
+
+        self.assertNotIn("trojan:former", ctl.load_protocol_db())
+
     def test_create_records_client_credentials_for_future_renewal(self):
         for protocol in ("vmess", "trojan"):
             ctl.protocol_account("create", protocol, "customer" + protocol, "30")
