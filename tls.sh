@@ -4,7 +4,7 @@ source /usr/local/lib/clvps/core.sh
 
 ssh_tls_setup() {
   clvps_root || return 1
-  local domain cert key cert_pub key_pub answer stamp
+  local domain cert key cert_pub key_pub answer stamp router_was_active=0
   read -r -p "SSH TLS certificate hostname (e.g. ssh.example.com): " domain
   [[ "$domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { echo "A valid DNS hostname is required." >&2; return 1; }
   cert="/etc/letsencrypt/live/$domain/fullchain.pem"
@@ -27,8 +27,8 @@ ssh_tls_setup() {
   systemctl is-active --quiet xray.service || { echo "Configure Xray first (menu option 5)." >&2; return 1; }
   ss -H -ltn "sport = :1443" | grep -q . || { echo "Xray is not listening on 127.0.0.1:1443." >&2; return 1; }
 
-  systemctl stop clvps-haproxy.service 2>/dev/null || true
-  if ss -H -ltn "sport = :443" | grep -q .; then
+  if systemctl is-active --quiet clvps-haproxy.service; then router_was_active=1; fi
+  if ss -H -ltn "sport = :443" | grep -q . && (( router_was_active == 0 )); then
     echo "TCP 443 is occupied by another service. Stop/reconfigure it before enabling the CLVPS SNI router." >&2
     return 1
   fi
@@ -66,12 +66,12 @@ frontend clvps_public_tls_443
     bind 0.0.0.0:443
     mode tcp
     tcp-request inspect-delay 5s
-    tcp-request content accept if { req.ssl_hello_type 1 }
     acl ssh_tls_sni req.ssl_sni -i $domain
     acl vless_reality_sni req.ssl_sni -i www.microsoft.com
+    tcp-request content reject if { req.ssl_hello_type 1 } !ssh_tls_sni !vless_reality_sni
+    tcp-request content accept if { req.ssl_hello_type 1 }
     use_backend clvps_ssh_tls_stunnel if ssh_tls_sni
     use_backend clvps_vless_reality_xray if vless_reality_sni
-    tcp-request content reject if !ssh_tls_sni !vless_reality_sni
 backend clvps_ssh_tls_stunnel
     mode tcp
     server stunnel 127.0.0.1:2443 check
@@ -112,7 +112,9 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
+  /usr/bin/stunnel4 -test /etc/stunnel/clvps.conf || { echo "Stunnel rejected its configuration; public TCP 443 was not enabled." >&2; return 1; }
   /usr/sbin/haproxy -c -f /etc/haproxy/clvps.cfg || { echo "HAProxy rejected its configuration; public TCP 443 was not enabled." >&2; return 1; }
+  systemctl stop clvps-haproxy.service 2>/dev/null || true
   systemctl daemon-reload
   systemctl enable --now clvps-stunnel.service
   systemctl is-active --quiet clvps-stunnel.service || { journalctl -u clvps-stunnel.service -n 40 --no-pager; return 1; }
