@@ -24,15 +24,15 @@ while true; do
   echo "0) Exit"
   read -r -p "Select: " choice
   case "$choice" in
-    1) ssh_create; clvps_pause ;;
-    2) ssh_delete; clvps_pause ;;
-    3) ssh_renew; clvps_pause ;;
-    4) ssh_list; clvps_pause ;;
-    5) xray_setup; clvps_pause ;;
-    6) trojan_setup; clvps_pause ;;
-    7) ws_setup; clvps_pause ;;
-    8) dropbear_setup; clvps_pause ;;
-    9) clvps_info; clvps_pause ;;
+    1) ssh_create || echo "SSH account operation did not complete."; clvps_pause ;;
+    2) ssh_delete || echo "SSH account operation did not complete."; clvps_pause ;;
+    3) ssh_renew || echo "SSH account operation did not complete."; clvps_pause ;;
+    4) ssh_list || echo "Could not list SSH accounts."; clvps_pause ;;
+    5) xray_setup || echo "Xray setup did not complete."; clvps_pause ;;
+    6) trojan_setup || echo "Trojan setup did not complete."; clvps_pause ;;
+    7) ws_setup || echo "SSH WebSocket setup did not complete."; clvps_pause ;;
+    8) dropbear_setup || echo "Dropbear setup did not complete."; clvps_pause ;;
+    9) clvps_info || echo "Could not read server status."; clvps_pause ;;
     0) exit 0 ;;
     *) echo "Invalid choice."; sleep 1 ;;
   esac
