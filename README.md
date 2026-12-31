@@ -45,7 +45,7 @@ Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER*
 
 - Runtime-test Dropbear 2019.78 compilation, service startup, and authentication.
 - Test SSH WebSocket handshakes, frame handling, and common client compatibility.
-- Verify account expiry and connection-limit enforcement end-to-end.
+- Verify account expiry end-to-end. Per-customer SSH connection limits are not implemented yet and must not be advertised as available.
 - Verify Xray protocol configuration against the installed Xray release.
 - Confirm firewall behavior and client links on a clean VPS.
 - Trojan requires a trusted, unexpired certificate whose hostname and key match the configured domain.
