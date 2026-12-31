@@ -68,8 +68,8 @@ jobs:
           test -d /run/systemd/system
           test "$(ps -p 1 -o comm= | tr -d ' ')" = "systemd"
           systemctl show-environment >/dev/null
-      - name: Run installer on disposable clean runner
-        run: sudo bash ./install.sh
+      - name: Run full bootstrap installer on disposable clean runner
+        run: sudo bash ./setup.sh
       - name: Verify installed manager and expiry timer
         run: |
           test -x /usr/local/sbin/clvps
