@@ -9,6 +9,12 @@ SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 for f in core.sh clvps.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh clvpsctl.py clvps-client; do
   [[ -f "$SRC/$f" ]] || { echo "Missing package file: $f"; exit 1; }
 done
+[[ -x "$SRC/syntax-check.sh" && -f "$SRC/tests/test_protocol_accounts.py" ]] || {
+  echo "Missing validation scripts/tests; refusing installation." >&2
+  exit 1
+}
+echo "Running pre-install syntax and regression checks..."
+bash "$SRC/syntax-check.sh"
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p /var/backups/clvps /usr/local/lib/clvps /etc/clvps /var/lib/clvps
