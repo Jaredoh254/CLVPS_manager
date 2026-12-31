@@ -15,8 +15,30 @@ dropbear_setup() {
   cd dropbear-2019.78
   # PAM account checks are required so Linux account expiry (chage) is enforced.
   ./configure --prefix=/usr/local --disable-zlib --enable-pam
+  # Dropbear 2019.78 also requires PAM to be enabled in default_options.h.
+  # Disable its separate password backend so password authentication uses PAM.
+  python3 - <<'PAMCFG'
+from pathlib import Path
+p = Path("default_options.h")
+s = p.read_text()
+replacements = {
+    "#define DROPBEAR_SVR_PASSWORD_AUTH 1": "#define DROPBEAR_SVR_PASSWORD_AUTH 0",
+    "#define DROPBEAR_SVR_PAM_AUTH 0": "#define DROPBEAR_SVR_PAM_AUTH 1",
+}
+for old, new in replacements.items():
+    if s.count(old) != 1:
+        raise SystemExit(f"Expected exactly one {old!r} in default_options.h")
+    s = s.replace(old, new)
+p.write_text(s)
+PAMCFG
+  grep -qx '#define DROPBEAR_SVR_PASSWORD_AUTH 0' default_options.h || { echo "Dropbear password backend was not disabled; refusing to install."; return 1; }
+  grep -qx '#define DROPBEAR_SVR_PAM_AUTH 1' default_options.h || { echo "Dropbear PAM authentication was not enabled; refusing to install."; return 1; }
   make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
   [[ -x ./dropbear && -x ./dropbearkey ]] || { echo "Build did not produce both required binaries; refusing to install."; return 1; }
+  test -s svr-authpam.o || { echo "PAM authentication object missing; refusing to install."; return 1; }
+  nm -u svr-authpam.o | grep -q 'pam_start' || { echo "PAM authentication symbols missing; refusing to install."; return 1; }
+  nm -u svr-authpam.o | grep -q 'pam_acct_mgmt' || { echo "PAM account-check symbols missing; refusing to install."; return 1; }
+  ldd ./dropbear | grep -q 'libpam\.so' || { echo "Dropbear is not linked to libpam; refusing to install."; return 1; }
   install -m 0755 ./dropbear /usr/local/sbin/dropbear-2019.78
   install -m 0755 ./dropbearkey /usr/local/bin/dropbearkey
   # Dropbear uses its own PAM service file; keep authentication/account policy
