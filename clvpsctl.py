@@ -96,16 +96,13 @@ def xray_init():
     if not isinstance(inbounds, list):
         raise SystemExit("Existing Xray inbounds is not a list; config left unchanged.")
 
-    kept = []
-    for inbound in inbounds:
-        protocol = str(inbound.get("protocol", "")).lower()
-        stream = inbound.get("streamSettings", {})
-        port = inbound.get("port")
-        path = (stream.get("wsSettings") or {}).get("path", "")
-        is_managed_reality = protocol == "vless" and stream.get("security") == "reality" and port == 443
-        is_managed_vmess = protocol == "vmess" and path == "/planb-ws"
-        if not (is_managed_reality or is_managed_vmess):
-            kept.append(inbound)
+    # Replace only inbounds carrying our explicit management tags.
+    # Similar-looking third-party VLESS/VMess listeners must remain untouched.
+    managed_tags = {"clvps-vless-reality", "clvps-vmess-ws"}
+    kept = [
+        inbound for inbound in inbounds
+        if not (isinstance(inbound, dict) and inbound.get("tag") in managed_tags)
+    ]
 
     reality_inbound = {
       "tag": "clvps-vless-reality",
@@ -225,8 +222,8 @@ def trojan_add(domain, cert, key):
         cfg = json.loads(CFG.read_text(encoding="utf-8"))
     except Exception as exc:
         raise SystemExit("Cannot read current Xray config: " + str(exc))
-    if any(i.get("protocol") == "trojan" for i in cfg.get("inbounds", [])):
-        raise SystemExit("Trojan inbound already exists; refusing to create a duplicate.")
+    if any(i.get("tag") == "clvps-trojan" for i in cfg.get("inbounds", []) if isinstance(i, dict)):
+        raise SystemExit("CLVPS Trojan inbound already exists; refusing to create a duplicate.")
     password = secrets.token_urlsafe(24)
     cfg.setdefault("inbounds", []).append({
       "tag": "clvps-trojan",
