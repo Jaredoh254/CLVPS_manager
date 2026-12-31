@@ -18,5 +18,6 @@ clvps_info() {
   echo "Xray: $(systemctl is-active xray 2>/dev/null || echo not-installed)"
   echo "SSH: $(systemctl is-active ssh 2>/dev/null || echo unknown)"
   echo "Dropbear: $(systemctl is-active clvps-dropbear 2>/dev/null || echo not-installed)"
+  echo "SSH WebSocket: $(systemctl is-active clvps-ws 2>/dev/null || echo not-installed)"
   echo "PLAN B NET IS THE DEVELOPER"
 }
