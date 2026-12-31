@@ -68,8 +68,10 @@ frontend clvps_public_tls_443
     tcp-request inspect-delay 5s
     tcp-request content accept if { req.ssl_hello_type 1 }
     acl ssh_tls_sni req.ssl_sni -i $domain
+    acl vless_reality_sni req.ssl_sni -i www.microsoft.com
     use_backend clvps_ssh_tls_stunnel if ssh_tls_sni
-    default_backend clvps_vless_reality_xray
+    use_backend clvps_vless_reality_xray if vless_reality_sni
+    tcp-request content reject if !ssh_tls_sni !vless_reality_sni
 backend clvps_ssh_tls_stunnel
     mode tcp
     server stunnel 127.0.0.1:2443 check
