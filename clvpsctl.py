@@ -589,15 +589,15 @@ def protocol_account(action, protocol, username, days=None):
 
     if action == "list":
         print(f"{'PROTOCOL':<9} {'USERNAME':<22} {'EXPIRES':<12} STATUS")
-        for client in clients:
-            if not isinstance(client, dict):
+        today = __import__("datetime").date.today().isoformat()
+        prefix = protocol + ":"
+        for record_key, record in sorted(db.items()):
+            if not record_key.startswith(prefix) or not isinstance(record, dict):
                 continue
-            name = client.get("email", "")
-            record = db.get(f"{protocol}:{name}", {})
+            name = record_key[len(prefix):]
             expiry = record.get("expires", "unknown")
-            status = "ACTIVE"
-            if expiry != "unknown" and expiry < __import__("datetime").date.today().isoformat():
-                status = "EXPIRED"
+            active = any(isinstance(c, dict) and c.get("email") == name for c in clients)
+            status = "ACTIVE" if active and expiry >= today else "EXPIRED"
             print(f"{protocol.upper():<9} {name:<22} {expiry:<12} {status}")
         return
 
@@ -611,7 +611,7 @@ def protocol_account(action, protocol, username, days=None):
             client["flow"] = "xtls-rprx-vision"
         clients.append(client)
         expiry = (__import__("datetime").date.today() + __import__("datetime").timedelta(days=int(days))).isoformat()
-        db[key] = {"expires": expiry}
+        db[key] = {"expires": expiry, "client": client}
         commit_xray_config(cfg, "xray-before-account-create")
         save_protocol_db(db)
         print(f"Created {protocol.upper()} account {username}; expires {expiry}.")
@@ -629,15 +629,25 @@ def protocol_account(action, protocol, username, days=None):
         return
 
     if action == "renew":
-        if not any(isinstance(c, dict) and c.get("email") == username for c in clients):
-            raise SystemExit("Account not found.")
         if not entry:
-            raise SystemExit("Account expiry record is missing; refusing to guess its current expiry.")
+            raise SystemExit("Account not found in the protocol account database.")
+        existing = next((c for c in clients
+                         if isinstance(c, dict) and c.get("email") == username), None)
+        if existing is None:
+            saved_client = entry.get("client")
+            if not isinstance(saved_client, dict) or saved_client.get("email") != username:
+                raise SystemExit("Saved client credentials are unavailable; cannot safely restore this account.")
+            clients.append(saved_client)
         today = __import__("datetime").date.today()
-        current = __import__("datetime").date.fromisoformat(entry["expires"])
+        try:
+            current = __import__("datetime").date.fromisoformat(entry["expires"])
+        except (KeyError, TypeError, ValueError):
+            current = today
         base = max(today, current)
         expiry = (base + __import__("datetime").timedelta(days=int(days))).isoformat()
-        db[key] = {"expires": expiry}
+        db[key] = {"expires": expiry, "client": existing or entry["client"]}
+        if existing is None:
+            commit_xray_config(cfg, "xray-before-account-renew")
         save_protocol_db(db)
         print(f"Renewed {protocol.upper()} account {username} until {expiry}.")
         return
@@ -649,9 +659,10 @@ def expire_protocol_accounts():
     today = __import__("datetime").date.today().isoformat()
     db = load_protocol_db()
     expired = {key for key, record in db.items()
-               if isinstance(record, dict) and record.get("expires", "9999-12-31") < today}
+               if isinstance(record, dict) and record.get("expires", "9999-12-31") < today
+               and not record.get("disabled", False)}
     if not expired:
-        print("No expired protocol accounts.")
+        print("No newly expired protocol accounts.")
         return
     cfg = json.loads(CFG.read_text(encoding="utf-8"))
     changed = False
@@ -665,16 +676,16 @@ def expire_protocol_accounts():
         for client in clients:
             key = f"{protocol}:{client.get('email', '')}" if isinstance(client, dict) else ""
             if key in expired:
+                db[key]["client"] = client
+                db[key]["disabled"] = True
                 changed = True
             else:
                 kept.append(client)
         inbound.setdefault("settings", {})["clients"] = kept
     if changed:
         commit_xray_config(cfg, "xray-before-expiry-cleanup")
-    for key in expired:
-        db.pop(key, None)
-    save_protocol_db(db)
-    print(f"Removed {len(expired)} expired protocol account record(s).")
+        save_protocol_db(db)
+    print(f"Disabled {len(expired)} expired protocol account(s); records retained for renewal.")
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
