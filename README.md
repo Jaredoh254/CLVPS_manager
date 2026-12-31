@@ -1,59 +1,54 @@
 # CLVPS Manager
 
-CLVPS Manager is an Ubuntu 24.04 LTS VPS management project under development.
-It is intended to provide a terminal-based manager branded **PLAN B NET**.
+CLVPS Manager targets fresh Ubuntu 24.04 LTS VPS instances and provides a terminal menu branded **PLAN B NET — IS THE DEVELOPER**.
 
-## Intended service layout
+## Public service layout
 
-| Service | Intended port | Notes |
+| Service | Public port | Backend / notes |
 |---|---:|---|
-| OpenSSH | 22 | Existing system SSH service |
-| SSH over WebSocket | 80 | WebSocket bridge forwards to Dropbear 2019.78 on localhost port 2222; runtime interoperability testing remains pending |
-| Dropbear backend | 127.0.0.1:2222 | Dropbear 2019.78; localhost-only backend for WebSocket and planned Stunnel proxying |
-| VLESS REALITY + Vision | 443 | Intended primary Xray protocol; sharing TCP 443 with planned Stunnel requires a tested SNI/TLS routing layer |
-| VMess over WebSocket | 8081 | Path `/planb-ws`; this listener does not itself provide TLS |
+| OpenSSH | 22 | Existing OpenSSH service is left unchanged |
+| SSH WebSocket | 80 | WebSocket bridge forwards to Dropbear 2019.78 at 127.0.0.1:2222 |
+| SSH TLS (Stunnel) | 443 | HAProxy TCP/SNI router sends the configured SSH hostname to Stunnel at 127.0.0.1:2443 |
+| VLESS REALITY + Vision | 443 | HAProxy routes the REALITY SNI to Xray at 127.0.0.1:1443 |
+| VMess WebSocket | 8081 | Path `/planb-ws`; no TLS on this listener |
 | Trojan TLS | 8443 | Optional; requires a valid domain certificate and matching private key |
-| SSH over TLS (Stunnel) | 443 planned | Intended to forward TLS to Dropbear; cannot be enabled alongside VLESS REALITY on the same socket until TLS/SNI multiplexing is implemented and tested |
 
-Open the relevant TCP ports in both the VPS firewall and provider firewall. Do not expose optional ports unless the related service is configured.
+Port 443 is shared using TCP passthrough and SNI inspection; HAProxy does not terminate TLS. SSH TLS and VLESS REALITY cannot bind the same public socket independently. Port 80 must be free for the direct WebSocket bridge; it cannot independently share a listener with Nginx or another HTTP server.
 
-## Installation status
+## Installation and setup
 
-This repository is still under development and is not certified for production use. The installer deploys the management foundation and menu modules. Protocol services remain explicitly configured from the menu; SSH TLS requires a domain certificate and user-supplied hostname. Syntax checks do not prove live service startup, authentication, expiry enforcement, client links, or WebSocket interoperability.
+The bootstrap installer supports Ubuntu 24.04 only. It installs the manager, helper tools, Dropbear build dependencies, and the periodic protocol-account expiry timer. It does not silently expose or start every protocol. After installation, run `clvps` and configure services from the menu in this order:
 
-Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimental scripts on a production server.
+1. Build/install Dropbear 2019.78 (menu option 8).
+2. Install/configure Xray for VLESS REALITY and VMess WebSocket (option 5).
+3. Configure SSH WebSocket on port 80 (option 7).
+4. Configure SSH TLS shared port 443 (option 9), supplying a DNS hostname and its valid certificate/key.
+5. Configure Trojan TLS on port 8443 (option 6) only if needed.
 
-## Repository files
+Allow the corresponding ports in both UFW (if active) and the VPS provider firewall. Keep OpenSSH port 22 available. Port 80 must be free; if Nginx or another web server is already bound there, the WebSocket service cannot bind directly. Do not run experimental versions on a production VPS.
 
-- `install.sh` — initial installer.
+## Account management
+
+The menu supports SSH account create/delete/renew/list and VLESS, VMess, and Trojan account create/delete/renew/list. Protocol account expiry is processed by a systemd timer every five minutes. Protocol account database writes are serialized and rollback-protected around Xray config activation.
+
+Customer accounts start with **unlimited simultaneous connections per customer**. This does not remove server-wide service safeguards or the finite capacity of the VPS.
+
+## Validation status
+
+GitHub Actions currently pass shell syntax, Python compilation, protocol-account regression tests (including rollback cases), and the Dropbear 2019.78 PAM build. These checks do not prove live service startup, end-to-end authentication, client interoperability, firewall behavior, or routing on a real VPS. A clean Ubuntu 24.04 end-to-end installation and connectivity test is still required before production use.
+
+## Files
+
+- `setup.sh` — one-command bootstrap.
+- `install.sh` — manager installation.
 - `clvps.sh` — terminal menu.
-- `clvpsctl.py` — Xray configuration and client helper.
-- `xray.sh` — Xray and optional Trojan setup.
-- `ssh_accounts.sh` — SSH account operations.
+- `clvpsctl.py` — Xray configuration, account lifecycle, WebSocket bridge, and client helper.
+- `dropbear.sh` — Dropbear 2019.78 build and localhost service.
 - `ws.sh` — SSH WebSocket service.
-- `tls.sh` — Stunnel and HAProxy shared TCP 443 setup (requires Dropbear, Xray and a valid SSH TLS certificate).
-- `dropbear.sh` — Dropbear 2019.78 setup.
+- `tls.sh` — Stunnel and HAProxy shared TCP 443 setup.
+- `xray.sh` — Xray and optional Trojan setup.
+- `ssh_accounts.sh` — Linux SSH account operations.
 - `core.sh` — shared helpers.
-- `syntax-check.sh` — syntax-only checks.
 - `clvps-client` — client information helper.
+- `syntax-check.sh` and `tests/` — local validation.
 
-The obsolete `install-phase2.sh` has been removed. Do not restore or run it.
-
-## Customer connection policy
-
-All customer accounts start with **unlimited simultaneous connections per customer**. The manager does not set an individual SSH, Dropbear, SSH WebSocket, VLESS, VMess, or Trojan connection cap. This does not remove server-wide service safeguards or the finite capacity of the VPS. Configurable per-customer limits are a future feature.
-
-## Branding
-
-Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER**.
-
-## Important limitations to resolve before production
-
-- Runtime-test Dropbear 2019.78 compilation, localhost-only service startup, PAM authentication, and account expiry.
-- Verify the SSH WebSocket bridge on TCP 80 authenticates through Dropbear 2019.78 rather than OpenSSH.
-- Runtime-test Stunnel-to-Dropbear TLS and HAProxy SNI routing on a clean VPS; unknown SNI is rejected.
-- Test SSH WebSocket handshakes, frame handling, and common client compatibility.
-- Customer connection policy: accounts start with UNLIMITED simultaneous connections per customer; no per-customer cap is applied by the manager. This is separate from server-wide resource or service safeguards. Configurable per-customer limits may be added later. Verify account expiry end-to-end.
-- Verify Xray protocol configuration against the installed Xray release.
-- Confirm firewall behavior and client links on a clean VPS.
-- Trojan requires a trusted, unexpired certificate whose hostname and key match the configured domain.
