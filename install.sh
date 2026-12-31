@@ -22,7 +22,7 @@ if [[ -d /usr/local/lib/clvps ]] && find /usr/local/lib/clvps -mindepth 1 -print
   tar -czf "/var/backups/clvps/preinstall-$STAMP.tar.gz" -C /usr/local/lib clvps
 fi
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates jq python3 openssl build-essential zlib1g-dev libtomcrypt-dev libtommath-dev
+DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates jq python3 openssl build-essential zlib1g-dev libtomcrypt-dev libtommath-dev libpam0g-dev
 install -m 0755 "$SRC/clvps.sh" /usr/local/sbin/clvps
 install -m 0755 "$SRC/clvps-client" /usr/local/sbin/clvps-client
 for f in core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh clvpsctl.py; do
