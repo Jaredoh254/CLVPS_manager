@@ -25,7 +25,9 @@ ws_setup() {
         nginx_mode=1
         bind_host=127.0.0.1
         backend_port=7080
-        if ss -H -ltn "sport = :$backend_port" | grep -q .; then
+        if systemctl is-active --quiet clvps-ws && [[ "$current_exec" == *"ws-server 7080 2222 127.0.0.1"* ]]; then
+          :
+        elif ss -H -ltn "sport = :$backend_port" | grep -q .; then
           echo "Local WebSocket backend port $backend_port is already occupied; no service was changed." >&2
           return 1
         fi
