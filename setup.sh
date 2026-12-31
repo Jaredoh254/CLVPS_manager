@@ -16,7 +16,7 @@ command -v curl >/dev/null 2>&1 || {
 REPO='https://raw.githubusercontent.com/Jaredoh254/CLVPS_manager/main'
 TEMP_DIR="$(mktemp -d /tmp/clvps-bootstrap.XXXXXX)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
-FILES=(install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client syntax-check.sh tests/test_protocol_accounts.py)
+FILES=(setup.sh install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client syntax-check.sh tests/test_protocol_accounts.py)
 for file in "${FILES[@]}"; do
   echo "Downloading ${file}..."
   mkdir -p "$(dirname "$TEMP_DIR/$file")"
