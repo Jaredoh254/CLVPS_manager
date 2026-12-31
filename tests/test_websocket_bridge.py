@@ -14,10 +14,23 @@ ROOT = Path(__file__).resolve().parents[1]
 CTL = ROOT / "clvpsctl.py"
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def free_port(exclude=()):
+    while True:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        if port not in exclude:
+            return port
+
+
+def recv_exact(sock, length):
+    data = bytearray()
+    while len(data) < length:
+        part = sock.recv(length - len(data))
+        if not part:
+            raise ConnectionError("socket closed during frame")
+        data.extend(part)
+    return bytes(data)
 
 
 def wait_listening(port, process, timeout=8):
@@ -66,12 +79,12 @@ def masked_frame(payload):
 
 
 def read_server_frame(sock):
-    first, second = sock.recv(2)
+    first, second = recv_exact(sock, 2)
     length = second & 0x7f
     if length == 126:
-        length = struct.unpack("!H", sock.recv(2))[0]
+        length = struct.unpack("!H", recv_exact(sock, 2))[0]
     elif length == 127:
-        length = struct.unpack("!Q", sock.recv(8))[0]
+        length = struct.unpack("!Q", recv_exact(sock, 8))[0]
     payload = bytearray()
     while len(payload) < length:
         part = sock.recv(length - len(payload))
@@ -102,7 +115,8 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
                 process.wait(timeout=3)
 
     def test_backend_unavailable_returns_503_before_upgrade(self):
-        public_port, backend_port = free_port(), free_port()
+        public_port = free_port()
+        backend_port = free_port((public_port,))
         self.start_bridge(public_port, backend_port)
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
             response = websocket_handshake(client)
