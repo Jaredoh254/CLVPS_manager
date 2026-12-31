@@ -88,8 +88,9 @@ trojan_setup() {
         return 1
     fi
 
+    if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 8443/tcp; fi
     echo "Trojan is active on TCP 8443 for ${domain}."
-    echo "Ensure TCP 8443 is allowed in the VPS firewall and provider firewall."
+    echo "Ensure TCP 8443 is allowed in the provider firewall."
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
