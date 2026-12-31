@@ -57,6 +57,22 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         clients = self.read_config()["inbounds"][0]["settings"]["clients"]
         self.assertEqual(clients[0]["email"], "alice")
 
+    def test_orphaned_expired_account_is_marked_disabled(self):
+        ctl.PROTOCOL_DB.parent.mkdir(parents=True, exist_ok=True)
+        ctl.save_protocol_db({
+            "vmess:orphan": {
+                "expires": "2000-01-01",
+                "client": {"email": "orphan", "id": "00000000-0000-4000-8000-000000000001"}
+            }
+        })
+
+        ctl.expire_protocol_accounts()
+
+        record = ctl.load_protocol_db()["vmess:orphan"]
+        self.assertTrue(record["disabled"])
+        self.assertEqual(record["client"]["email"], "orphan")
+        self.assertEqual(self.read_config()["inbounds"][1]["settings"]["clients"], [])
+
     def test_create_records_client_credentials_for_future_renewal(self):
         for protocol in ("vmess", "trojan"):
             ctl.protocol_account("create", protocol, "customer" + protocol, "30")
