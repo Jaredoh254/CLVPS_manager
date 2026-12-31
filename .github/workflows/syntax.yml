@@ -153,7 +153,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y curl ca-certificates openssl haproxy stunnel4
-          sudo bash -c "$(curl -fL --retry 3 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+          XRAY_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/XTLS/Xray-core/releases/latest | awk -F/ '{print $NF}')"
+          [[ "$XRAY_VERSION" =~ ^v[0-9] ]]
+          sudo bash -c "$(curl -fL --retry 3 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --version "$XRAY_VERSION"
           xray version
       - name: Validate and start VLESS REALITY, VMess WebSocket and Trojan TLS
         run: python3 tests/test_xray_runtime.py -v
