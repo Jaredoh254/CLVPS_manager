@@ -29,13 +29,33 @@ jobs:
           tar -xjf dropbear.tar.bz2
           cd dropbear-2019.78
           ./configure --prefix=/usr/local --disable-zlib --enable-pam
+          python3 - <<'PY'
+          from pathlib import Path
+          headers = list(Path(".").rglob("*.h"))
+          password_enabled = False
+          pam_enabled = False
+          for path in headers:
+              text = path.read_text(errors="ignore")
+              updated = text
+              if "#define ENABLE_SVR_PASSWORD_AUTH" in updated:
+                  updated = updated.replace("#define ENABLE_SVR_PASSWORD_AUTH", "/*#define ENABLE_SVR_PASSWORD_AUTH*/")
+                  password_enabled = True
+              if "/*#define ENABLE_SVR_PAM_AUTH */" in updated:
+                  updated = updated.replace("/*#define ENABLE_SVR_PAM_AUTH */", "#define ENABLE_SVR_PAM_AUTH")
+                  pam_enabled = True
+              if updated != text:
+                  path.write_text(updated)
+          if not password_enabled or not pam_enabled:
+              raise SystemExit(f"Could not enable PAM exclusively (password={password_enabled}, pam={pam_enabled})")
+          PY
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           test -x ./dropbear
           test -x ./dropbearkey
           echo "Checking that the PAM authentication object was built..."
           test -s svr-authpam.o
+          echo "Checking that PAM symbols are present in the server binary..."
+          nm -D ./dropbear | grep -E 'pam_start|pam_authenticate|pam_acct_mgmt'
           echo "Checking that the Dropbear executable links to the PAM runtime..."
           ldd ./dropbear | tee dropbear-ldd.txt
           grep -Eq 'libpam\.so' dropbear-ldd.txt
-          echo "Dropbear 2019.78 PAM build verified."
           echo "Dropbear 2019.78 PAM build verified."
