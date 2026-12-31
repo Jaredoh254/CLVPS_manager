@@ -852,7 +852,10 @@ def main(argv=None):
             ssh_port = args[1] if len(args) == 2 else "2222"
             if not ssh_port.isdigit() or not (1 <= int(ssh_port) <= 65535):
                 raise SystemExit("SSH backend port must be between 1 and 65535.")
-            bind_host = args[2] if len(args) == 3 else "0.0.0.0"\n            if bind_host not in ("0.0.0.0", "127.0.0.1", "::"):\n                raise SystemExit("WebSocket bind host must be 0.0.0.0, 127.0.0.1, or ::.")\n            ws_server(int(args[0]), int(ssh_port), bind_host)
+            bind_host = args[2] if len(args) == 3 else "0.0.0.0"
+            if bind_host not in ("0.0.0.0", "127.0.0.1", "::"):
+                raise SystemExit("WebSocket bind host must be 0.0.0.0, 127.0.0.1, or ::.")
+            ws_server(int(args[0]), int(ssh_port), bind_host)
         elif command == "client-info" and len(args) == 1:
             client_info(args[0])
         elif command == "account" and len(args) in (3, 4):
