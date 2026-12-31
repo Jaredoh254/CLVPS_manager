@@ -28,12 +28,20 @@ ssh_tls_setup() {
   ss -H -ltn "sport = :1443" | grep -q . || { echo "Xray is not listening on 127.0.0.1:1443." >&2; return 1; }
 
   if systemctl is-active --quiet clvps-haproxy.service; then router_was_active=1; fi
+  if systemctl is-active --quiet haproxy.service; then
+    echo "The distro haproxy.service is already active. Stop/reconfigure it manually before enabling the CLVPS router; no existing HAProxy service was changed." >&2
+    return 1
+  fi
   if ss -H -ltn "sport = :443" | grep -q . && (( router_was_active == 0 )); then
     echo "TCP 443 is occupied by another service. Stop/reconfigure it before enabling the CLVPS SNI router." >&2
     return 1
   fi
   DEBIAN_FRONTEND=noninteractive apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y haproxy stunnel4 openssl
+  # The distro unit may auto-start its default config (commonly binding port 80).
+  # CLVPS uses its isolated clvps-haproxy.service and must not leave two HAProxy daemons active.
+  systemctl stop haproxy.service 2>/dev/null || true
+  systemctl disable haproxy.service 2>/dev/null || true
   install -d -m 0755 /etc/stunnel /etc/haproxy /var/backups/clvps
   stamp="$(date +%Y%m%d-%H%M%S)"
   [[ ! -e /etc/stunnel/clvps.conf ]] || cp -a /etc/stunnel/clvps.conf "/var/backups/clvps/stunnel-$stamp.conf"
