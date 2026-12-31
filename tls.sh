@@ -32,6 +32,10 @@ ssh_tls_setup() {
     echo "The distro haproxy.service is already active. Stop/reconfigure it manually before enabling the CLVPS router; no existing HAProxy service was changed." >&2
     return 1
   fi
+  if systemctl is-enabled --quiet haproxy.service; then
+    echo "The distro haproxy.service is enabled for boot. CLVPS will not disable or replace it; review that service manually before enabling the CLVPS router." >&2
+    return 1
+  fi
   if ss -H -ltn "sport = :443" | grep -q . && (( router_was_active == 0 )); then
     echo "TCP 443 is occupied by another service. Stop/reconfigure it before enabling the CLVPS SNI router." >&2
     return 1
