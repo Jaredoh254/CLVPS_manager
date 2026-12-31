@@ -13,11 +13,22 @@ dropbear_setup() {
   curl -fL --retry 3 -o dropbear.tar.bz2 https://matt.ucc.asn.au/dropbear/releases/dropbear-2019.78.tar.bz2
   tar -xjf dropbear.tar.bz2
   cd dropbear-2019.78
-  ./configure --prefix=/usr/local --disable-zlib
+  # PAM account checks are required so Linux account expiry (chage) is enforced.
+  ./configure --prefix=/usr/local --disable-zlib --enable-pam
   make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
   [[ -x ./dropbear && -x ./dropbearkey ]] || { echo "Build did not produce both required binaries; refusing to install."; return 1; }
   install -m 0755 ./dropbear /usr/local/sbin/dropbear-2019.78
   install -m 0755 ./dropbearkey /usr/local/bin/dropbearkey
+  # Dropbear uses its own PAM service file; keep authentication/account policy
+  # aligned with Ubuntu's standard system PAM configuration.
+  if [[ ! -e /etc/pam.d/dropbear ]]; then
+    cat >/etc/pam.d/dropbear <<'PAMEOF'
+@include common-auth
+@include common-account
+@include common-session
+PAMEOF
+    chmod 0644 /etc/pam.d/dropbear
+  fi
   mkdir -p /etc/dropbear
   if [[ ! -s /etc/dropbear/dropbear_rsa_host_key ]]; then
     /usr/local/bin/dropbearkey -t rsa -s 3072 -f /etc/dropbear/dropbear_rsa_host_key
