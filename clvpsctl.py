@@ -678,9 +678,14 @@ def protocol_account(action, protocol, username, days=None):
             client["flow"] = "xtls-rprx-vision"
         clients.append(client)
         expiry = (__import__("datetime").date.today() + __import__("datetime").timedelta(days=int(days))).isoformat()
+        previous_db = json.loads(json.dumps(db))
         db[key] = {"expires": expiry, "client": client}
-        commit_xray_config(cfg, "xray-before-account-create")
         save_protocol_db(db)
+        try:
+            commit_xray_config(cfg, "xray-before-account-create")
+        except Exception:
+            save_protocol_db(previous_db)
+            raise
         print(f"Created {protocol.upper()} account {username}; expires {expiry}.")
         print("Generate its client link with: clvps-client SERVER_IP_OR_HOST")
         return
@@ -691,14 +696,20 @@ def protocol_account(action, protocol, username, days=None):
         )
         if not existing and not entry:
             raise SystemExit("Account not found.")
+        previous_db = json.loads(json.dumps(db))
         if existing:
             inbound["settings"]["clients"] = [
                 c for c in clients
                 if not (isinstance(c, dict) and c.get("email") == username)
             ]
-            commit_xray_config(cfg, "xray-before-account-delete")
         db.pop(key, None)
         save_protocol_db(db)
+        if existing:
+            try:
+                commit_xray_config(cfg, "xray-before-account-delete")
+            except Exception:
+                save_protocol_db(previous_db)
+                raise
         print(f"Deleted {protocol.upper()} account {username}.")
         return
 
@@ -719,10 +730,15 @@ def protocol_account(action, protocol, username, days=None):
             current = today
         base = max(today, current)
         expiry = (base + __import__("datetime").timedelta(days=int(days))).isoformat()
+        previous_db = json.loads(json.dumps(db))
         db[key] = {"expires": expiry, "client": existing or entry["client"]}
-        if existing is None:
-            commit_xray_config(cfg, "xray-before-account-renew")
         save_protocol_db(db)
+        if existing is None:
+            try:
+                commit_xray_config(cfg, "xray-before-account-renew")
+            except Exception:
+                save_protocol_db(previous_db)
+                raise
         print(f"Renewed {protocol.upper()} account {username} until {expiry}.")
         return
 
@@ -774,9 +790,14 @@ def expire_protocol_accounts():
     for key in expired:
         db[key]["disabled"] = True
 
-    if changed:
-        commit_xray_config(cfg, "xray-before-expiry-cleanup")
+    previous_db = json.loads(json.dumps(load_protocol_db()))
     save_protocol_db(db)
+    if changed:
+        try:
+            commit_xray_config(cfg, "xray-before-expiry-cleanup")
+        except Exception:
+            save_protocol_db(previous_db)
+            raise
     print(f"Disabled {len(expired)} expired protocol account(s); records retained for renewal.")
 
 def main(argv=None):
@@ -784,6 +805,12 @@ def main(argv=None):
     if not argv:
         raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT [SSH_BACKEND_PORT] | client-info SERVER")
     command, *args = argv
+    lock_fd = None
+    if command in ("account", "expire"):
+        lock_path = Path("/var/lib/clvps/protocol-accounts.lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
     try:
         if command == "xray-init" and not args:
             xray_init()
@@ -808,6 +835,9 @@ def main(argv=None):
             raise SystemExit("Invalid command or arguments. Run without arguments for usage.")
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         raise SystemExit(f"CLVPS operation failed: {exc}") from exc
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
 
 
 if __name__ == "__main__":
