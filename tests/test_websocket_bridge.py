@@ -186,20 +186,25 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
             with socket.socket() as listener:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind(("127.0.0.1", backend_port))
-                listener.listen(1)
+                listener.listen(8)
                 listener.settimeout(5)
                 backend_ready.set()
-                try:
-                    conn, _ = listener.accept()
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    try:
+                        conn, _ = listener.accept()
+                    except (OSError, TimeoutError):
+                        break
                     with conn:
-                        while True:
-                            data = conn.recv(65536)
-                            if not data:
-                                break
-                            conn.sendall(data)
-                except (OSError, TimeoutError):
-                    pass
-
+                        conn.settimeout(2)
+                        try:
+                            while True:
+                                data = conn.recv(65536)
+                                if not data:
+                                    break
+                                conn.sendall(data)
+                        except (OSError, TimeoutError):
+                            pass
         backend = threading.Thread(target=echo_backend, daemon=True)
         backend.start()
         self.assertTrue(backend_ready.wait(2))
@@ -224,19 +229,25 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
             with socket.socket() as listener:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind(("127.0.0.1", backend_port))
-                listener.listen(1)
+                listener.listen(8)
                 listener.settimeout(8)
                 ready.set()
-                try:
-                    conn, _ = listener.accept()
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    try:
+                        conn, _ = listener.accept()
+                    except (OSError, TimeoutError):
+                        break
                     with conn:
-                        while True:
-                            data = conn.recv(65536)
-                            if not data:
-                                break
-                            conn.sendall(data)
-                except (OSError, TimeoutError):
-                    pass
+                        conn.settimeout(2)
+                        try:
+                            while True:
+                                data = conn.recv(65536)
+                                if not data:
+                                    break
+                                conn.sendall(data)
+                        except (OSError, TimeoutError):
+                            pass
 
         threading.Thread(target=echo_backend, daemon=True).start()
         self.assertTrue(ready.wait(2))
