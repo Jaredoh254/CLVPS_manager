@@ -58,6 +58,29 @@ jobs:
           ldd ./dropbear | tee dropbear-ldd.txt
           grep -Eq 'libpam\.so' dropbear-ldd.txt
           echo "Dropbear 2019.78 PAM build verified."
+      - name: Test real Dropbear PAM login and expired-account rejection
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sshpass
+          sudo useradd --create-home --shell /bin/bash clvps-ci-user
+          echo 'clvps-ci-user:Clvps-CI-Only-Password-927!' | sudo chpasswd
+          sudo install -d -m 0755 /etc/dropbear
+          sudo ./dropbear-2019.78/dropbearkey -t ed25519 -f /tmp/clvps-ci-hostkey
+          printf '%s\\n' '@include common-auth' '@include common-account' '@include common-session' | sudo tee /etc/pam.d/dropbear >/dev/null
+          sudo ./dropbear-2019.78/dropbear -F -E -p 127.0.0.1:22222 -r /tmp/clvps-ci-hostkey &
+          DROPBEAR_PID=$!
+          trap 'sudo kill "$DROPBEAR_PID" 2>/dev/null || true; sudo userdel -r clvps-ci-user 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            if timeout 1 bash -c '</dev/tcp/127.0.0.1/22222' 2>/dev/null; then break; fi
+            sleep 0.1
+          done
+          sshpass -p 'Clvps-CI-Only-Password-927!' ssh -p 22222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no clvps-ci-user@127.0.0.1 'id -un' | grep -qx clvps-ci-user
+          sudo chage -E 2000-01-01 clvps-ci-user
+          if sshpass -p 'Clvps-CI-Only-Password-927!' ssh -p 22222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no -o ConnectTimeout=5 clvps-ci-user@127.0.0.1 true; then
+            echo "ERROR: expired Linux account was allowed to authenticate." >&2
+            exit 1
+          fi
+          echo "Dropbear PAM authentication and expired-account rejection verified."
   installer-smoke:
     runs-on: ubuntu-24.04
     steps:
