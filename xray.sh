@@ -4,7 +4,7 @@ set -Eeuo pipefail
 source /usr/local/lib/clvps/core.sh
 
 xray_setup() {
-    clvps_root
+    clvps_root || return 1
     if ! command -v xray >/dev/null 2>&1; then
         apt-get update
         apt-get install -y curl ca-certificates
@@ -42,31 +42,30 @@ trojan_setup() {
     local backup_dir="/var/backups/clvps"
     local backup config cert_pub key_pub
 
-    [[ "$domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] ||
-        clvps_die "Enter a valid domain name (not an IP address)."
-    [[ -s "$cert" && -s "$key" ]] || clvps_die "Certificate or private key file is missing/empty."
-    command -v openssl >/dev/null 2>&1 || clvps_die "OpenSSL is required."
+    [[ "$domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { clvps_die "Enter a valid domain name (not an IP address)."; return 1; }
+    [[ -s "$cert" && -s "$key" ]] || { clvps_die "Certificate or private key file is missing/empty."; return 1; }
+    command -v openssl >/dev/null 2>&1 || { clvps_die "OpenSSL is required."; return 1; }
 
     openssl x509 -in "$cert" -noout >/dev/null 2>&1 ||
-        clvps_die "The certificate cannot be parsed."
+        { clvps_die "The certificate cannot be parsed."; return 1; }
     openssl pkey -in "$key" -noout >/dev/null 2>&1 ||
-        clvps_die "The private key cannot be parsed."
+        { clvps_die "The private key cannot be parsed."; return 1; }
     openssl x509 -in "$cert" -checkend 0 -noout >/dev/null 2>&1 ||
-        clvps_die "The certificate is expired."
+        { clvps_die "The certificate is expired."; return 1; }
     openssl x509 -in "$cert" -noout -checkhost "$domain" >/dev/null 2>&1 ||
-        clvps_die "The certificate does not cover ${domain}."
+        { clvps_die "The certificate does not cover ${domain}."; return 1; }
 
     cert_pub="$(mktemp)"
     key_pub="$(mktemp)"
     trap 'rm -f "$cert_pub" "$key_pub"' RETURN
     openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER >"$cert_pub"
     openssl pkey -in "$key" -pubout -outform DER >"$key_pub"
-    cmp -s "$cert_pub" "$key_pub" || clvps_die "Certificate and private key do not match."
+    cmp -s "$cert_pub" "$key_pub" || { clvps_die "Certificate and private key do not match."; return 1; }
     rm -f "$cert_pub" "$key_pub"
     trap - RETURN
 
     config="/usr/local/etc/xray/config.json"
-    [[ -s "$config" ]] || clvps_die "Xray config not found. Run Xray setup first."
+    [[ -s "$config" ]] || { clvps_die "Xray config not found. Run Xray setup first."; return 1; }
     install -d -m 0700 "$backup_dir"
     backup="${backup_dir}/xray-before-trojan-$(date +%Y%m%d-%H%M%S).json"
     cp -a "$config" "$backup"
@@ -75,6 +74,7 @@ trojan_setup() {
     if ! python3 /usr/local/lib/clvps/clvpsctl.py trojan-add "$domain" "$cert" "$key"; then
         cp -a "$backup" "$config"
         clvps_die "Trojan configuration failed; previous Xray config restored."
+        return 1
     fi
 
     if ! xray run -test -c "$config" || ! systemctl restart xray || ! systemctl is-active --quiet xray; then
@@ -84,6 +84,7 @@ trojan_setup() {
         fi
         journalctl -u xray -n 50 --no-pager || true
         clvps_die "Trojan activation failed; previous Xray config restored."
+        return 1
     fi
 
     echo "Trojan is active on TCP 8443 for ${domain}."
