@@ -8,7 +8,13 @@ xray_setup() {
     if ! command -v xray >/dev/null 2>&1; then
         apt-get update
         apt-get install -y curl ca-certificates
-        bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+        # Resolve the official latest-release redirect to a version tag first.
+        # Passing that explicit tag avoids the installer's GitHub Releases API lookup,
+        # which can be rate-limited on fresh VPS/CI networks.
+        local xray_version
+        xray_version="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/XTLS/Xray-core/releases/latest | awk -F/ '{print $NF}')"
+        [[ "$xray_version" =~ ^v[0-9] ]] || { clvps_die "Could not resolve the official Xray release version."; return 1; }
+        bash -c "$(curl -fL --retry 3 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --version "$xray_version"
     fi
     install -d -m 0755 /usr/local/etc/xray
     python3 /usr/local/lib/clvps/clvpsctl.py xray-init
