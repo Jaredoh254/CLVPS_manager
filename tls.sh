@@ -4,7 +4,7 @@ source /usr/local/lib/clvps/core.sh
 
 ssh_tls_setup() {
   clvps_root || return 1
-  local domain cert key cert_pub key_pub answer stamp router_was_active=0
+  local domain cert key cert_pub key_pub answer stamp router_was_active=0 haproxy_preinstalled=0
   read -r -p "SSH TLS certificate hostname (e.g. ssh.example.com): " domain
   [[ "$domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { echo "A valid DNS hostname is required." >&2; return 1; }
   cert="/etc/letsencrypt/live/$domain/fullchain.pem"
@@ -28,6 +28,9 @@ ssh_tls_setup() {
   ss -H -ltn "sport = :1443" | grep -q . || { echo "Xray is not listening on 127.0.0.1:1443." >&2; return 1; }
 
   if systemctl is-active --quiet clvps-haproxy.service; then router_was_active=1; fi
+  if [[ -x /usr/sbin/haproxy ]] || systemctl cat haproxy.service >/dev/null 2>&1; then
+    haproxy_preinstalled=1
+  fi
   if systemctl is-active --quiet haproxy.service; then
     echo "The distro haproxy.service is already active. Stop/reconfigure it manually before enabling the CLVPS router; no existing HAProxy service was changed." >&2
     return 1
@@ -70,6 +73,19 @@ POLICY
   DEBIAN_FRONTEND=noninteractive apt-get install -y haproxy stunnel4 openssl
   restore_policy_rc
   trap - RETURN
+  # A newly installed distro unit may be enabled by package maintainer scripts.
+  # Disable only that newly introduced unit; preserve any pre-existing unit state.
+  if (( haproxy_preinstalled == 0 )); then
+    if systemctl is-active --quiet haproxy.service; then
+      echo "The newly installed distro HAProxy unexpectedly started; refusing to compete for TCP 443." >&2
+      return 1
+    fi
+    systemctl disable haproxy.service >/dev/null 2>&1 || true
+    if systemctl is-enabled --quiet haproxy.service; then
+      echo "Could not disable the newly installed distro HAProxy unit; refusing to enable CLVPS router." >&2
+      return 1
+    fi
+  fi
   install -d -m 0755 /etc/stunnel /etc/haproxy /var/backups/clvps
   stamp="$(date +%Y%m%d-%H%M%S)"
   [[ ! -e /etc/stunnel/clvps.conf ]] || cp -a /etc/stunnel/clvps.conf "/var/backups/clvps/stunnel-$stamp.conf"
