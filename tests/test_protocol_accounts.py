@@ -21,7 +21,7 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         for label in ("Password", "Password (PublicKey)"):
             with self.subTest(label=label):
                 parsed_private, parsed_public = ctl.parse_x25519_output(
-                    f"PrivateKey: {private}\\n{label}: {public}\\nHash32: ignored"
+                    f"PrivateKey: {private}\n{label}: {public}\nHash32: ignored"
                 )
                 self.assertEqual(parsed_private, private)
                 self.assertEqual(parsed_public, public)
