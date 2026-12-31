@@ -14,5 +14,5 @@ jobs:
           for f in install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh syntax-check.sh clvps-client; do bash -n "$f"; done
       - name: Check Python
         run: python3 -m py_compile clvpsctl.py
-      - name: Run syntax check script
+      - name: Run syntax check script and regression tests
         run: bash ./syntax-check.sh
