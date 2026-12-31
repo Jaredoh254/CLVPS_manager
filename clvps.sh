@@ -6,6 +6,7 @@ source /usr/local/lib/clvps/ssh_accounts.sh
 source /usr/local/lib/clvps/xray.sh
 source /usr/local/lib/clvps/ws.sh
 source /usr/local/lib/clvps/dropbear.sh
+source /usr/local/lib/clvps/tls.sh
 
 protocol_accounts_menu() {
   local action protocol username days
@@ -49,8 +50,9 @@ while true; do
   echo "6) Configure Trojan TLS (domain + certificate required)"
   echo "7) Install SSH WebSocket service"
   echo "8) Build/install Dropbear 2019.78 (WebSocket/TLS backend)"
-  echo "9) Server status"
-  echo "10) Manage VLESS / VMess / Trojan accounts"
+  echo "9) Configure SSH TLS + VLESS shared port 443 (Stunnel/HAProxy)"
+  echo "10) Server status"
+  echo "11) Manage VLESS / VMess / Trojan accounts"
   echo "0) Exit"
   read -r -p "Select: " choice
   case "$choice" in
@@ -62,8 +64,9 @@ while true; do
     6) trojan_setup || echo "Trojan setup did not complete."; clvps_pause ;;
     7) ws_setup || echo "SSH WebSocket setup did not complete."; clvps_pause ;;
     8) dropbear_setup || echo "Dropbear setup did not complete."; clvps_pause ;;
-    9) clvps_info || echo "Could not read server status."; clvps_pause ;;
-    10) protocol_accounts_menu ;;
+    9) ssh_tls_setup || echo "SSH TLS / shared port 443 setup did not complete."; clvps_pause ;;
+    10) clvps_info || echo "Could not read server status."; clvps_pause ;;
+    11) protocol_accounts_menu ;;
     0) exit 0 ;;
     *) echo "Invalid choice."; sleep 1 ;;
   esac
