@@ -35,7 +35,16 @@ Customer accounts start with **unlimited simultaneous connections per customer**
 
 ## Validation status
 
-GitHub Actions currently pass shell syntax, Python compilation, protocol-account regression tests (including rollback cases), and the Dropbear 2019.78 PAM build. These checks do not prove live service startup, end-to-end authentication, client interoperability, firewall behavior, or routing on a real VPS. A clean Ubuntu 24.04 end-to-end installation and connectivity test is still required before production use.
+The latest GitHub Actions workflow on `main` passed all six jobs (run #141):
+
+- Shell syntax, Python compilation, and protocol-account regression tests, including create/delete/renew/expiry and rollback cases.
+- Dropbear 2019.78 build with PAM, real password authentication, and expired-account rejection.
+- Nginx/WebSocket bridge integration and systemd automatic recovery after a forced bridge-process failure.
+- Xray runtime validation for VLESS REALITY, VMess WebSocket, and Trojan TLS, including a real Trojan TLS handshake and certificate presentation.
+- Real Stunnel + HAProxy + Xray shared-public-port-443 SNI routing test.
+- Full bootstrap installer smoke test on a disposable, clean Ubuntu 24.04 systemd runner, including verification of the installed manager and active expiry timer.
+
+These automated checks validate the tested code paths in clean CI environments. They do **not** prove compatibility with every client application, a VPS provider's firewall/network, an existing customized server, or a production workload. The first installation should therefore be on a fresh Ubuntu 24.04 VPS with console/provider access available. Keep OpenSSH port 22 available and open only the service ports you intend to use. If Nginx already owns port 80, follow the manual snippet-inclusion instructions above.
 
 ## Files
 
