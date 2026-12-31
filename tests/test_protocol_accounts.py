@@ -123,5 +123,33 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
             self.assertIn("id" if protocol == "vmess" else "password", record["client"])
 
 
+    def test_create_rolls_back_database_when_xray_commit_fails(self):
+        with patch.object(ctl, "commit_xray_config", side_effect=SystemExit("restart failed")):
+            with self.assertRaises(SystemExit):
+                ctl.protocol_account("create", "vless", "rollbackuser", "30")
+        self.assertNotIn("vless:rollbackuser", ctl.load_protocol_db())
+        self.assertEqual(self.read_config()["inbounds"][0]["settings"]["clients"], [])
+
+    def test_delete_rolls_back_database_when_xray_commit_fails(self):
+        ctl.protocol_account("create", "vless", "deleteuser", "30")
+        before = ctl.load_protocol_db()
+        with patch.object(ctl, "commit_xray_config", side_effect=SystemExit("restart failed")):
+            with self.assertRaises(SystemExit):
+                ctl.protocol_account("delete", "vless", "deleteuser")
+        self.assertEqual(ctl.load_protocol_db(), before)
+        self.assertEqual(len(self.read_config()["inbounds"][0]["settings"]["clients"]), 1)
+
+    def test_expiry_rolls_back_database_when_xray_commit_fails(self):
+        ctl.protocol_account("create", "vmess", "expiryuser", "30")
+        db = ctl.load_protocol_db()
+        db["vmess:expiryuser"]["expires"] = "2000-01-01"
+        ctl.save_protocol_db(db)
+        before = ctl.load_protocol_db()
+        with patch.object(ctl, "commit_xray_config", side_effect=SystemExit("restart failed")):
+            with self.assertRaises(SystemExit):
+                ctl.expire_protocol_accounts()
+        self.assertEqual(ctl.load_protocol_db(), before)
+        self.assertEqual(len(self.read_config()["inbounds"][1]["settings"]["clients"]), 1)
+
 if __name__ == "__main__":
     unittest.main()
