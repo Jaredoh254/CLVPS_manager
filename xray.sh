@@ -20,7 +20,7 @@ xray_setup() {
         clvps_die "Xray did not start."
     }
     echo "Xray is active: VLESS REALITY TCP 443; VMess WS TCP 8081 path /planb-ws."
-    echo "SSH WebSocket uses TCP 8080. Open the required ports in your firewall."
+    echo "SSH WebSocket uses TCP 80 and forwards SSH sessions to Dropbear 2019.78. Open the required ports in your firewall."
 }
 
 trojan_setup() {
