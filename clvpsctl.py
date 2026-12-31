@@ -289,7 +289,7 @@ def trojan_add(domain, cert, key):
     print("Trojan added on TCP 8443. Client link: clvps-client SERVER_IP_OR_HOST")
 
 
-def ws_server(port, ssh_port=2222):
+def ws_server(port, ssh_port=2222, bind_host="0.0.0.0"):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import socket
     import threading
@@ -488,7 +488,7 @@ def ws_server(port, ssh_port=2222):
             finally:
                 max_clients.release()
 
-    Server(("0.0.0.0", int(port)), Handler).serve_forever()
+    Server((bind_host, int(port)), Handler).serve_forever()
 
 
 
@@ -833,7 +833,7 @@ def expire_protocol_accounts():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
-        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT [SSH_BACKEND_PORT] | client-info SERVER")
+        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT [SSH_BACKEND_PORT] [BIND_HOST] | client-info SERVER")
     command, *args = argv
     lock_fd = None
     if command in ("account", "expire"):
@@ -846,13 +846,13 @@ def main(argv=None):
             xray_init()
         elif command == "trojan-add" and len(args) == 3:
             trojan_add(*args)
-        elif command == "ws-server" and len(args) in (1, 2):
+        elif command == "ws-server" and len(args) in (1, 2, 3):
             if not args[0].isdigit() or not (1 <= int(args[0]) <= 65535):
                 raise SystemExit("WebSocket port must be between 1 and 65535.")
             ssh_port = args[1] if len(args) == 2 else "2222"
             if not ssh_port.isdigit() or not (1 <= int(ssh_port) <= 65535):
                 raise SystemExit("SSH backend port must be between 1 and 65535.")
-            ws_server(int(args[0]), int(ssh_port))
+            bind_host = args[2] if len(args) == 3 else "0.0.0.0"\n            if bind_host not in ("0.0.0.0", "127.0.0.1", "::"):\n                raise SystemExit("WebSocket bind host must be 0.0.0.0, 127.0.0.1, or ::.")\n            ws_server(int(args[0]), int(ssh_port), bind_host)
         elif command == "client-info" and len(args) == 1:
             client_info(args[0])
         elif command == "account" and len(args) in (3, 4):
