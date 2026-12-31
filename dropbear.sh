@@ -3,7 +3,7 @@ source /usr/local/lib/clvps/core.sh
 dropbear_setup() {
   clvps_root || return
   echo "This builds Dropbear 2019.78 from the upstream source tag."
-  echo "It uses port 2222 and does not change OpenSSH or port 22."
+  echo "It listens on localhost port 2222 as the backend for SSH WebSocket and Stunnel TLS. OpenSSH on port 22 is unchanged."
   read -r -p "Continue? [y/N]: " yn
   [[ "$yn" =~ ^[Yy]$ ]] || return
   local tmp original_dir="$PWD"
@@ -62,7 +62,7 @@ Description=PLAN B NET Dropbear 2019.78 SSH
 After=network.target
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/dropbear-2019.78 -F -E -p 2222 -r /etc/dropbear/dropbear_rsa_host_key
+ExecStart=/usr/local/sbin/dropbear-2019.78 -F -E -p 127.0.0.1:2222 -r /etc/dropbear/dropbear_rsa_host_key
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65535
@@ -72,5 +72,5 @@ EOF
   systemctl daemon-reload
   systemctl enable --now clvps-dropbear
   systemctl --no-pager --full status clvps-dropbear || true
-  echo "Dropbear 2019.78 service uses TCP 2222. Open the firewall/provider port separately."
+  echo "Dropbear 2019.78 backend listens on 127.0.0.1:2222 (localhost only); proxy services provide external access."
 }
