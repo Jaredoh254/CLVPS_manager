@@ -489,3 +489,29 @@ def client_info(server):
         print("No complete externally usable VLESS REALITY, VMess WS, or Trojan client entry was found.")
         print("Check that the Xray service is configured and the required client metadata exists.")
 
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT | client-info SERVER")
+    command, *args = argv
+    try:
+        if command == "xray-init" and not args:
+            xray_init()
+        elif command == "trojan-add" and len(args) == 3:
+            trojan_add(*args)
+        elif command == "ws-server" and len(args) == 1:
+            if not args[0].isdigit() or not (1024 <= int(args[0]) <= 65535):
+                raise SystemExit("WebSocket port must be between 1024 and 65535.")
+            ws_server(int(args[0]))
+        elif command == "client-info" and len(args) == 1:
+            client_info(args[0])
+        else:
+            raise SystemExit("Invalid command or arguments. Run without arguments for usage.")
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"CLVPS operation failed: {exc}") from exc
+
+
+if __name__ == "__main__":
+    main()
