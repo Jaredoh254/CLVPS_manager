@@ -122,8 +122,6 @@ backend vless
                 )
                 # Ubuntu stunnel4 has no -test option; verify by starting it.
                 stunnel_proc = subprocess.Popen(["stunnel4", str(stunnel_cfg)],
-                                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     if stunnel_proc.poll() is not None:
