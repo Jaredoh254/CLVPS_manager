@@ -75,6 +75,8 @@ jobs:
             sleep 0.1
           done
           sshpass -p 'Clvps-CI-Only-Password-927!' ssh -p 22222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o HostKeyAlgorithms=+ssh-rsa -o PreferredAuthentications=password -o PubkeyAuthentication=no clvps-ci-user@127.0.0.1 'id -un' | grep -qx clvps-ci-user
+          echo "Testing complete SSH login through WebSocket -> Dropbear -> PAM..."
+          python3 tests/test_dropbear_websocket_e2e.py
           sudo chage -E 2000-01-01 clvps-ci-user
           if sshpass -p 'Clvps-CI-Only-Password-927!' ssh -p 22222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o HostKeyAlgorithms=+ssh-rsa -o PreferredAuthentications=password -o PubkeyAuthentication=no -o ConnectTimeout=5 clvps-ci-user@127.0.0.1 true; then
             echo "ERROR: expired Linux account was allowed to authenticate." >&2
