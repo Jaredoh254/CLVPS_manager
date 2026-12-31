@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+[[ $EUID -eq 0 ]] || { echo 'Run as root: sudo bash setup.sh'; exit 1; }
+. /etc/os-release
+[[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 24.04 ]] || {
+  echo 'CLVPS currently supports Ubuntu 24.04 LTS only.' >&2
+  exit 1
+}
+
+command -v curl >/dev/null 2>&1 || {
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates
+}
+
+REPO='https://raw.githubusercontent.com/Jaredoh254/CLVPS_manager/main'
+TEMP_DIR="$(mktemp -d /tmp/clvps-bootstrap.XXXXXX)"
+trap 'rm -rf "$TEMP_DIR"' EXIT
+FILES=(install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh clvpsctl.py clvps-client)
+for file in "${FILES[@]}"; do
+  echo "Downloading ${file}..."
+  curl -fLsS --retry 3 "$REPO/$file" -o "$TEMP_DIR/$file" || {
+    echo "Download failed: $file" >&2
+    exit 1
+  }
+done
+chmod 0755 "$TEMP_DIR/install.sh" "$TEMP_DIR/clvps.sh" "$TEMP_DIR/clvps-client"
+echo 'Starting CLVPS foundation installer...'
+bash "$TEMP_DIR/install.sh"
+echo 'Bootstrap completed. Run: clvps'
