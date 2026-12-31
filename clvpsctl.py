@@ -849,7 +849,7 @@ def main(argv=None):
         elif command == "ws-server" and len(args) in (1, 2, 3):
             if not args[0].isdigit() or not (1 <= int(args[0]) <= 65535):
                 raise SystemExit("WebSocket port must be between 1 and 65535.")
-            ssh_port = args[1] if len(args) == 2 else "2222"
+            ssh_port = args[1] if len(args) >= 2 else "2222"
             if not ssh_port.isdigit() or not (1 <= int(ssh_port) <= 65535):
                 raise SystemExit("SSH backend port must be between 1 and 65535.")
             bind_host = args[2] if len(args) == 3 else "0.0.0.0"
