@@ -26,8 +26,35 @@ touch /etc/clvps/config /var/lib/clvps/users.tsv
 chmod 0600 /etc/clvps/config /var/lib/clvps/users.tsv
 ln -sf /usr/local/sbin/clvps /usr/local/bin/clvps
 ln -sf /usr/local/sbin/clvps-client /usr/local/bin/clvps-client
+
+cat >/etc/systemd/system/clvps-expiry.service <<'EOF'
+[Unit]
+Description=PLAN B NET expired protocol account cleanup
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py expire
+EOF
+
+cat >/etc/systemd/system/clvps-expiry.timer <<'EOF'
+[Unit]
+Description=Run PLAN B NET account expiry cleanup periodically
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=clvps-expiry.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now clvps-expiry.timer
 echo
-echo "CLVPS foundation updated."
+echo "CLVPS management foundation installed."
 echo "Run: clvps"
 echo "Client details: clvps-client SERVER_IP_OR_HOST"
 echo "OpenSSH configuration was not changed."
