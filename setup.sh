@@ -14,10 +14,10 @@ command -v curl >/dev/null 2>&1 || {
 }
 
 REPO='https://raw.githubusercontent.com/Jaredoh254/CLVPS_manager/main'
-FILES=(setup.sh install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client syntax-check.sh tests/test_protocol_accounts.py tests/test_websocket_bridge.py)
+FILES=(setup.sh install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client syntax-check.sh tests/test_protocol_accounts.py tests/test_websocket_bridge.py tests/test_tls_sni_router.py)
 SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TEMP_DIR=''
-if [[ ! -s "$SRC/install.sh" || ! -s "$SRC/clvpsctl.py" || ! -s "$SRC/tests/test_websocket_bridge.py" ]]; then
+if [[ ! -s "$SRC/install.sh" || ! -s "$SRC/clvpsctl.py" || ! -s "$SRC/tests/test_websocket_bridge.py" || ! -s "$SRC/tests/test_tls_sni_router.py" ]]; then
   TEMP_DIR="$(mktemp -d /tmp/clvps-bootstrap.XXXXXX)"
   trap '[[ -z "$TEMP_DIR" ]] || rm -rf "$TEMP_DIR"' EXIT
   for file in "${FILES[@]}"; do
