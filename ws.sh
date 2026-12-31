@@ -2,8 +2,8 @@
 source /usr/local/lib/clvps/core.sh
 ws_setup() {
   clvps_root || return
-  read -r -p "SSH WebSocket listen port [8080]: " port; port=${port:-8080}
-  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1024 && port <= 65535 )) || { echo "Invalid port."; return; }
+  read -r -p "SSH WebSocket listen port [80]: " port; port=${port:-80}
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || { echo "Invalid port."; return; }
   cat >/etc/systemd/system/clvps-ws.service <<EOF
 [Unit]
 Description=PLAN B NET SSH WebSocket bridge
