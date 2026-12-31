@@ -278,25 +278,65 @@ def ws_server(port):
             n -= len(part)
         return b"".join(chunks)
 
-    def read_frame(sock):
-        h = recv_exact(sock, 2)
-        b1, b2 = h[0], h[1]
-        opcode = b1 & 0x0f
-        if not (b2 & 0x80):
-            raise ValueError("client WebSocket frames must be masked")
-        length = b2 & 0x7f
-        if length == 126:
-            length = struct.unpack("!H", recv_exact(sock, 2))[0]
-        elif length == 127:
-            length = struct.unpack("!Q", recv_exact(sock, 8))[0]
-        if length > 1024 * 1024:
-            raise ValueError("frame too large")
-        mask = recv_exact(sock, 4)
-        data = recv_exact(sock, length)
-        data = bytes(v ^ mask[i % 4] for i, v in enumerate(data))
-        if opcode >= 8 and (length > 125 or not (b1 & 0x80)):
-            raise ValueError("invalid control frame")
-        return opcode, data
+    def read_message(sock, client_sock):
+        """Read one complete masked client message, handling fragmentation and ping/pong."""
+        fragments = []
+        message_opcode = None
+        total = 0
+        while True:
+            h = recv_exact(sock, 2)
+            b1, b2 = h[0], h[1]
+            fin = bool(b1 & 0x80)
+            if b1 & 0x70:
+                raise ValueError("reserved WebSocket bits must be zero")
+            opcode = b1 & 0x0f
+            if not (b2 & 0x80):
+                raise ValueError("client WebSocket frames must be masked")
+            length = b2 & 0x7f
+            if length == 126:
+                length = struct.unpack("!H", recv_exact(sock, 2))[0]
+                if length < 126:
+                    raise ValueError("non-canonical WebSocket length")
+            elif length == 127:
+                raw_length = recv_exact(sock, 8)
+                if raw_length[0] & 0x80:
+                    raise ValueError("invalid WebSocket payload length")
+                length = struct.unpack("!Q", raw_length)[0]
+                if length < 65536:
+                    raise ValueError("non-canonical WebSocket length")
+            if length > 1024 * 1024:
+                raise ValueError("frame too large")
+            control = opcode >= 8
+            if control and (not fin or length > 125):
+                raise ValueError("invalid control frame")
+            if opcode not in (0, 1, 2, 8, 9, 10):
+                raise ValueError("unsupported WebSocket opcode")
+            mask = recv_exact(sock, 4)
+            data = recv_exact(sock, length)
+            data = bytes(v ^ mask[i % 4] for i, v in enumerate(data))
+
+            if opcode == 9:
+                send_frame(client_sock, data, 10)
+                continue
+            if opcode == 10:
+                continue
+            if opcode == 8:
+                return 8, data
+
+            if opcode in (1, 2):
+                if message_opcode is not None:
+                    raise ValueError("new data frame before fragmented message completed")
+                message_opcode = opcode
+            elif opcode == 0:
+                if message_opcode is None:
+                    raise ValueError("unexpected continuation frame")
+
+            total += len(data)
+            if total > 1024 * 1024:
+                raise ValueError("message too large")
+            fragments.append(data)
+            if fin:
+                return message_opcode, b"".join(fragments)
 
     def send_frame(sock, payload, opcode=2):
         n = len(payload)
@@ -346,12 +386,10 @@ def ws_server(port):
                 def client_to_ssh():
                     try:
                         while True:
-                            opcode, data = read_frame(client)
+                            opcode, data = read_message(client, client)
                             if opcode == 8:
                                 break
-                            if opcode == 9:
-                                send_frame(client, data, 10)
-                            elif opcode in (1, 2, 0) and data:
+                            if data:
                                 upstream.sendall(data)
                     except (OSError, ConnectionError, ValueError):
                         pass
