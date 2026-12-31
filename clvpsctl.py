@@ -491,6 +491,159 @@ def client_info(server):
 
 
 
+
+PROTOCOL_DB = Path("/var/lib/clvps/protocol-users.json")
+MANAGED_INBOUNDS = {
+    "vless": ("clvps-vless-reality", "id"),
+    "vmess": ("clvps-vmess-ws", "id"),
+    "trojan": ("clvps-trojan", "password"),
+}
+
+
+def load_protocol_db():
+    if not PROTOCOL_DB.exists():
+        return {}
+    try:
+        value = json.loads(PROTOCOL_DB.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise SystemExit("Protocol account database is unreadable; no changes made: " + str(exc))
+    if not isinstance(value, dict):
+        raise SystemExit("Protocol account database has an invalid format.")
+    return value
+
+
+def save_protocol_db(value):
+    PROTOCOL_DB.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="clvps-users-", suffix=".json", dir=str(PROTOCOL_DB.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, indent=2)
+            handle.write("\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, PROTOCOL_DB)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def find_managed_inbound(cfg, protocol):
+    tag, _ = MANAGED_INBOUNDS[protocol]
+    for inbound in cfg.get("inbounds", []):
+        if isinstance(inbound, dict) and inbound.get("tag") == tag:
+            return inbound
+    raise SystemExit(f"Managed {protocol.upper()} inbound is not configured. Run its service setup first.")
+
+
+def commit_xray_config(cfg, label):
+    """Validate, back up and atomically replace config, then restart Xray with rollback."""
+    fd, candidate = tempfile.mkstemp(prefix="clvps-account-", suffix=".json", dir=str(CFG.parent))
+    backup = backup_file(CFG, label)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(cfg, handle, indent=2)
+            handle.write("\n")
+        os.chmod(candidate, 0o600)
+        check = subprocess.run(
+            ["xray", "run", "-test", "-c", candidate],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        )
+        if check.returncode:
+            raise SystemExit("Xray rejected the account change; active config was not changed:\n" + check.stdout[-3000:])
+        os.replace(candidate, CFG)
+        candidate = None
+        restart = subprocess.run(["systemctl", "restart", "xray"], text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        active = subprocess.run(["systemctl", "is-active", "--quiet", "xray"])
+        if restart.returncode or active.returncode:
+            if backup and backup.exists():
+                import shutil
+                shutil.copy2(backup, CFG)
+                subprocess.run(["systemctl", "restart", "xray"], check=False)
+            raise SystemExit("Xray failed after the account change; the previous config was restored.")
+    finally:
+        if candidate and os.path.exists(candidate):
+            os.unlink(candidate)
+
+
+def protocol_account(action, protocol, username, days=None):
+    protocol = protocol.lower()
+    if protocol not in MANAGED_INBOUNDS:
+        raise SystemExit("Protocol must be vless, vmess, or trojan.")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{1,31}", username):
+        raise SystemExit("Username must be 2-32 characters and start with a letter.")
+    if action in ("create", "renew"):
+        if days is None or not str(days).isdigit() or not (1 <= int(days) <= 3650):
+            raise SystemExit("Validity must be between 1 and 3650 days.")
+    try:
+        cfg = json.loads(CFG.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise SystemExit("Cannot read Xray config: " + str(exc))
+    inbound = find_managed_inbound(cfg, protocol)
+    settings = inbound.setdefault("settings", {})
+    clients = settings.setdefault("clients", [])
+    if not isinstance(clients, list):
+        raise SystemExit("Managed inbound clients field is invalid.")
+    db = load_protocol_db()
+    key = f"{protocol}:{username}"
+    entry = db.get(key)
+
+    if action == "list":
+        print(f"{'PROTOCOL':<9} {'USERNAME':<22} {'EXPIRES':<12} STATUS")
+        for client in clients:
+            if not isinstance(client, dict):
+                continue
+            name = client.get("email", "")
+            record = db.get(f"{protocol}:{name}", {})
+            expiry = record.get("expires", "unknown")
+            status = "ACTIVE"
+            if expiry != "unknown" and expiry < __import__("datetime").date.today().isoformat():
+                status = "EXPIRED"
+            print(f"{protocol.upper():<9} {name:<22} {expiry:<12} {status}")
+        return
+
+    if action == "create":
+        if entry or any(isinstance(c, dict) and c.get("email") == username for c in clients):
+            raise SystemExit("That protocol account already exists.")
+        secret = str(uuid.uuid4()) if protocol in ("vless", "vmess") else secrets.token_urlsafe(24)
+        client = {"email": username}
+        client["id" if protocol in ("vless", "vmess") else "password"] = secret
+        if protocol == "vless":
+            client["flow"] = "xtls-rprx-vision"
+        clients.append(client)
+        expiry = (__import__("datetime").date.today() + __import__("datetime").timedelta(days=int(days))).isoformat()
+        db[key] = {"expires": expiry}
+        commit_xray_config(cfg, "xray-before-account-create")
+        save_protocol_db(db)
+        print(f"Created {protocol.upper()} account {username}; expires {expiry}.")
+        print("Generate its client link with: clvps-client SERVER_IP_OR_HOST")
+        return
+
+    if action == "delete":
+        if not any(isinstance(c, dict) and c.get("email") == username for c in clients):
+            raise SystemExit("Account not found.")
+        inbound["settings"]["clients"] = [c for c in clients if not (isinstance(c, dict) and c.get("email") == username)]
+        db.pop(key, None)
+        commit_xray_config(cfg, "xray-before-account-delete")
+        save_protocol_db(db)
+        print(f"Deleted {protocol.upper()} account {username}.")
+        return
+
+    if action == "renew":
+        if not any(isinstance(c, dict) and c.get("email") == username for c in clients):
+            raise SystemExit("Account not found.")
+        if not entry:
+            raise SystemExit("Account expiry record is missing; refusing to guess its current expiry.")
+        today = __import__("datetime").date.today()
+        current = __import__("datetime").date.fromisoformat(entry["expires"])
+        base = max(today, current)
+        expiry = (base + __import__("datetime").timedelta(days=int(days))).isoformat()
+        db[key] = {"expires": expiry}
+        save_protocol_db(db)
+        print(f"Renewed {protocol.upper()} account {username} until {expiry}.")
+        return
+
+    raise SystemExit("Action must be create, delete, renew, or list.")
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -507,6 +660,10 @@ def main(argv=None):
             ws_server(int(args[0]))
         elif command == "client-info" and len(args) == 1:
             client_info(args[0])
+        elif command == "account" and len(args) in (3, 4):
+            action, protocol, username, *rest = args
+            days = rest[0] if rest else None
+            protocol_account(action, protocol, username, days)
         else:
             raise SystemExit("Invalid command or arguments. Run without arguments for usage.")
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
