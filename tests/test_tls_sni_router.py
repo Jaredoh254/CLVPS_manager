@@ -115,10 +115,10 @@ backend vless
                 ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 stunnel_cfg = root / "stunnel.conf"
                 stunnel_cfg.write_text(
-                    "foreground = yes\\nclient = no\\n"
-                    f"accept = 127.0.0.1:{stunnel_port}\\n"
-                    f"connect = 127.0.0.1:{ssh_backend}\\n"
-                    f"cert = {cert}\\nkey = {key}\\n"
+                    "foreground = yes\nclient = no\n"
+                    f"accept = 127.0.0.1:{stunnel_port}\n"
+                    f"connect = 127.0.0.1:{ssh_backend}\n"
+                    f"cert = {cert}\nkey = {key}\n"
                 )
                 # Ubuntu stunnel4 has no -test option; verify by starting it.
                 stunnel_proc = subprocess.Popen(["stunnel4", str(stunnel_cfg)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
