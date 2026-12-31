@@ -37,6 +37,10 @@ Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimenta
 
 The obsolete `install-phase2.sh` has been removed. Do not restore or run it.
 
+## Customer connection policy
+
+All customer accounts start with **unlimited simultaneous connections per customer**. The manager does not set an individual SSH, Dropbear, SSH WebSocket, VLESS, VMess, or Trojan connection cap. This does not remove server-wide service safeguards or the finite capacity of the VPS. Configurable per-customer limits are a future feature.
+
 ## Branding
 
 Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER**.
@@ -45,7 +49,7 @@ Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER*
 
 - Runtime-test Dropbear 2019.78 compilation, service startup, and authentication.
 - Test SSH WebSocket handshakes, frame handling, and common client compatibility.
-- Verify account expiry end-to-end. Per-customer SSH connection limits are not implemented yet and must not be advertised as available.
+- Customer connection policy: accounts start with UNLIMITED simultaneous connections per customer; no per-customer cap is applied by the manager. This is separate from server-wide resource or service safeguards. Configurable per-customer limits may be added later. Verify account expiry end-to-end.
 - Verify Xray protocol configuration against the installed Xray release.
 - Confirm firewall behavior and client links on a clean VPS.
 - Trojan requires a trusted, unexpired certificate whose hostname and key match the configured domain.
