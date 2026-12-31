@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import base64
+import fcntl
 import json
 import os
 import re
@@ -683,7 +684,7 @@ def protocol_account(action, protocol, username, days=None):
         save_protocol_db(db)
         try:
             commit_xray_config(cfg, "xray-before-account-create")
-        except Exception:
+        except BaseException:
             save_protocol_db(previous_db)
             raise
         print(f"Created {protocol.upper()} account {username}; expires {expiry}.")
@@ -707,7 +708,7 @@ def protocol_account(action, protocol, username, days=None):
         if existing:
             try:
                 commit_xray_config(cfg, "xray-before-account-delete")
-            except Exception:
+            except BaseException:
                 save_protocol_db(previous_db)
                 raise
         print(f"Deleted {protocol.upper()} account {username}.")
@@ -736,7 +737,7 @@ def protocol_account(action, protocol, username, days=None):
         if existing is None:
             try:
                 commit_xray_config(cfg, "xray-before-account-renew")
-            except Exception:
+            except BaseException:
                 save_protocol_db(previous_db)
                 raise
         print(f"Renewed {protocol.upper()} account {username} until {expiry}.")
@@ -795,7 +796,7 @@ def expire_protocol_accounts():
     if changed:
         try:
             commit_xray_config(cfg, "xray-before-expiry-cleanup")
-        except Exception:
+        except BaseException:
             save_protocol_db(previous_db)
             raise
     print(f"Disabled {len(expired)} expired protocol account(s); records retained for renewal.")
