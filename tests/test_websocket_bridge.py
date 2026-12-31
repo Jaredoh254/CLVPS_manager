@@ -133,6 +133,19 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
             response = websocket_handshake(client)
         self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
 
+    def test_bridge_supports_loopback_bind_for_nginx_proxy(self):
+        public_port = free_port()
+        backend_port = free_port((public_port,))
+        process = subprocess.Popen(
+            [sys.executable, str(CTL), "ws-server", str(public_port), str(backend_port), "127.0.0.1"],
+            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.addCleanup(self.stop_process, process)
+        wait_listening(public_port, process)
+        with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
+            response = websocket_handshake(client)
+        self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
+
     def test_bridge_fails_to_start_when_port_is_occupied(self):
         public_port = free_port()
         backend_port = free_port((public_port,))
