@@ -14,20 +14,27 @@ command -v curl >/dev/null 2>&1 || {
 }
 
 REPO='https://raw.githubusercontent.com/Jaredoh254/CLVPS_manager/main'
-TEMP_DIR="$(mktemp -d /tmp/clvps-bootstrap.XXXXXX)"
-trap 'rm -rf "$TEMP_DIR"' EXIT
 FILES=(setup.sh install.sh clvps.sh core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client syntax-check.sh tests/test_protocol_accounts.py tests/test_websocket_bridge.py)
-for file in "${FILES[@]}"; do
-  echo "Downloading ${file}..."
-  mkdir -p "$(dirname "$TEMP_DIR/$file")"
-  curl -fLsS --retry 3 "$REPO/$file" -o "$TEMP_DIR/$file" || {
-    echo "Download failed: $file" >&2
-    exit 1
-  }
-done
-chmod 0755 "$TEMP_DIR/install.sh" "$TEMP_DIR/clvps.sh" "$TEMP_DIR/clvps-client" "$TEMP_DIR/syntax-check.sh"
+SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+TEMP_DIR=''
+if [[ ! -s "$SRC/install.sh" || ! -s "$SRC/clvpsctl.py" || ! -s "$SRC/tests/test_websocket_bridge.py" ]]; then
+  TEMP_DIR="$(mktemp -d /tmp/clvps-bootstrap.XXXXXX)"
+  trap '[[ -z "$TEMP_DIR" ]] || rm -rf "$TEMP_DIR"' EXIT
+  for file in "${FILES[@]}"; do
+    echo "Downloading ${file}..."
+    mkdir -p "$(dirname "$TEMP_DIR/$file")"
+    curl -fLsS --retry 3 "$REPO/$file" -o "$TEMP_DIR/$file" || {
+      echo "Download failed: $file" >&2
+      exit 1
+    }
+  done
+  SRC="$TEMP_DIR"
+else
+  echo "Using the checked-out CLVPS source tree."
+fi
+chmod 0755 "$SRC/install.sh" "$SRC/clvps.sh" "$SRC/clvps-client" "$SRC/syntax-check.sh"
 echo 'Running pre-install syntax and regression checks...'
-bash "$TEMP_DIR/syntax-check.sh"
+bash "$SRC/syntax-check.sh"
 echo 'Starting CLVPS installer...'
-bash "$TEMP_DIR/install.sh"
+bash "$SRC/install.sh"
 echo 'Bootstrap completed. Run: clvps'
