@@ -46,10 +46,10 @@ def wait_listening(port, process, timeout=8):
     raise AssertionError("WebSocket bridge did not start listening")
 
 
-def websocket_handshake(sock):
+def websocket_handshake(sock, path="/"):
     key = base64.b64encode(os.urandom(16)).decode()
     request = (
-        "GET / HTTP/1.1\r\n"
+        f"GET {path} HTTP/1.1\r\n"
         "Host: 127.0.0.1\r\n"
         "Upgrade: websocket\r\n"
         "Connection: keep-alive, Upgrade\r\n"
@@ -214,6 +214,92 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
             opcode, echoed = read_server_frame(client)
             self.assertEqual(opcode, 2)
             self.assertEqual(echoed, payload)
+
+    @unittest.skipUnless(__import__("shutil").which("nginx"), "nginx is not installed")
+    def test_nginx_reverse_proxy_forwards_websocket_to_loopback_bridge(self):
+        public_port, bridge_port, backend_port = free_port(), free_port(), free_port()
+        ready = threading.Event()
+
+        def echo_backend():
+            with socket.socket() as listener:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                listener.bind(("127.0.0.1", backend_port))
+                listener.listen(1)
+                listener.settimeout(8)
+                ready.set()
+                try:
+                    conn, _ = listener.accept()
+                    with conn:
+                        while True:
+                            data = conn.recv(65536)
+                            if not data:
+                                break
+                            conn.sendall(data)
+                except (OSError, TimeoutError):
+                    pass
+
+        threading.Thread(target=echo_backend, daemon=True).start()
+        self.assertTrue(ready.wait(2))
+        bridge = subprocess.Popen(
+            [sys.executable, str(CTL), "ws-server", str(bridge_port), str(backend_port), "127.0.0.1"],
+            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.addCleanup(self.stop_process, bridge)
+        wait_listening(bridge_port, bridge)
+
+        with tempfile.TemporaryDirectory(prefix="clvps-nginx-test-") as prefix:
+            config = Path(prefix) / "nginx.conf"
+            config.write_text(f"""
+daemon off;
+master_process off;
+pid {prefix}/nginx.pid;
+error_log stderr;
+events {{ worker_connections 128; }}
+http {{
+    access_log off;
+    server {{
+        listen 127.0.0.1:{public_port};
+        location /clvps-ws {{
+            proxy_pass http://127.0.0.1:{bridge_port};
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+        }}
+    }}
+}}
+""", encoding="utf-8")
+            check = subprocess.run(
+                ["nginx", "-t", "-p", prefix, "-c", str(config)],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+            self.assertEqual(check.returncode, 0, check.stdout)
+            nginx = subprocess.Popen(
+                ["nginx", "-p", prefix, "-c", str(config)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            self.addCleanup(self.stop_process, nginx)
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if nginx.poll() is not None:
+                    self.fail("Nginx exited before accepting connections")
+                try:
+                    with socket.create_connection(("127.0.0.1", public_port), timeout=0.2):
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("Nginx did not start listening")
+
+            with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
+                client.settimeout(3)
+                response = websocket_handshake(client, "/clvps-ws")
+                self.assertIn(b"101 Switching Protocols", response)
+                payload = b"Nginx-to-loopback-WebSocket-integration"
+                client.sendall(masked_frame(payload))
+                opcode, echoed = read_server_frame(client)
+                self.assertEqual(opcode, 2)
+                self.assertEqual(echoed, payload)
 
 
 if __name__ == "__main__":
