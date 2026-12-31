@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+source /usr/local/lib/clvps/core.sh
+
+ssh_tls_setup() {
+  clvps_root || return 1
+  local domain cert key cert_pub key_pub answer stamp
+  read -r -p "SSH TLS certificate hostname (e.g. ssh.example.com): " domain
+  [[ "$domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { echo "A valid DNS hostname is required." >&2; return 1; }
+  cert="/etc/letsencrypt/live/$domain/fullchain.pem"
+  key="/etc/letsencrypt/live/$domain/privkey.pem"
+  read -r -p "Full-chain certificate path [$cert]: " answer; cert=${answer:-$cert}
+  read -r -p "Private-key path [$key]: " answer; key=${answer:-$key}
+  [[ -s "$cert" && -s "$key" ]] || { echo "Certificate or private key is missing." >&2; return 1; }
+  openssl x509 -in "$cert" -noout >/dev/null 2>&1 || { echo "Invalid certificate." >&2; return 1; }
+  openssl pkey -in "$key" -noout >/dev/null 2>&1 || { echo "Invalid private key." >&2; return 1; }
+  openssl x509 -in "$cert" -checkend 0 -noout >/dev/null 2>&1 || { echo "Certificate is expired." >&2; return 1; }
+  openssl x509 -in "$cert" -noout -checkhost "$domain" >/dev/null 2>&1 || { echo "Certificate does not cover $domain." >&2; return 1; }
+  cert_pub="$(mktemp)"; key_pub="$(mktemp)"
+  trap 'rm -f "$cert_pub" "$key_pub"' RETURN
+  openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER >"$cert_pub"
+  openssl pkey -in "$key" -pubout -outform DER >"$key_pub"
+  cmp -s "$cert_pub" "$key_pub" || { echo "Certificate and private key do not match." >&2; return 1; }
+  rm -f "$cert_pub" "$key_pub"; trap - RETURN
+
+  systemctl is-active --quiet clvps-dropbear.service || { echo "Install Dropbear 2019.78 first (menu option 8)." >&2; return 1; }
+  systemctl is-active --quiet xray.service || { echo "Configure Xray first (menu option 5)." >&2; return 1; }
+  ss -H -ltn "sport = :1443" | grep -q . || { echo "Xray is not listening on 127.0.0.1:1443." >&2; return 1; }
+
+  systemctl stop clvps-haproxy.service 2>/dev/null || true
+  if ss -H -ltn "sport = :443" | grep -q .; then
+    echo "TCP 443 is occupied by another service. Stop/reconfigure it before enabling the CLVPS SNI router." >&2
+    return 1
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y haproxy stunnel4 openssl
+  install -d -m 0755 /etc/stunnel /etc/haproxy /var/backups/clvps
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  [[ ! -e /etc/stunnel/clvps.conf ]] || cp -a /etc/stunnel/clvps.conf "/var/backups/clvps/stunnel-$stamp.conf"
+  [[ ! -e /etc/haproxy/clvps.cfg ]] || cp -a /etc/haproxy/clvps.cfg "/var/backups/clvps/haproxy-$stamp.cfg"
+
+  cat >/etc/stunnel/clvps.conf <<EOF
+foreground = yes
+client = no
+[ssh-dropbear]
+accept = 127.0.0.1:2443
+connect = 127.0.0.1:2222
+cert = $cert
+key = $key
+EOF
+  chmod 0600 /etc/stunnel/clvps.conf
+  cat >/etc/haproxy/clvps.cfg <<EOF
+global
+    log /dev/log local0
+    maxconn 4096
+    user haproxy
+    group haproxy
+defaults
+    log global
+    mode tcp
+    option tcplog
+    timeout connect 5s
+    timeout client 1h
+    timeout server 1h
+frontend clvps_public_tls_443
+    bind 0.0.0.0:443
+    mode tcp
+    tcp-request inspect-delay 5s
+    tcp-request content accept if { req.ssl_hello_type 1 }
+    acl ssh_tls_sni req.ssl_sni -i $domain
+    use_backend clvps_ssh_tls_stunnel if ssh_tls_sni
+    default_backend clvps_vless_reality_xray
+backend clvps_ssh_tls_stunnel
+    mode tcp
+    server stunnel 127.0.0.1:2443 check
+backend clvps_vless_reality_xray
+    mode tcp
+    server xray 127.0.0.1:1443 check
+EOF
+  chmod 0644 /etc/haproxy/clvps.cfg
+  cat >/etc/systemd/system/clvps-stunnel.service <<'EOF'
+[Unit]
+Description=PLAN B NET SSH TLS via Stunnel to Dropbear 2019.78
+After=network.target clvps-dropbear.service
+Requires=clvps-dropbear.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/stunnel4 /etc/stunnel/clvps.conf
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+LimitNOFILE=65535
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/clvps-haproxy.service <<'EOF'
+[Unit]
+Description=PLAN B NET shared TCP 443 SNI router
+After=network.target clvps-stunnel.service xray.service
+Requires=clvps-stunnel.service xray.service
+[Service]
+Type=simple
+ExecStart=/usr/sbin/haproxy -db -f /etc/haproxy/clvps.cfg
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+[Install]
+WantedBy=multi-user.target
+EOF
+  /usr/sbin/haproxy -c -f /etc/haproxy/clvps.cfg || { echo "HAProxy rejected its configuration; public TCP 443 was not enabled." >&2; return 1; }
+  systemctl daemon-reload
+  systemctl enable --now clvps-stunnel.service
+  systemctl is-active --quiet clvps-stunnel.service || { journalctl -u clvps-stunnel.service -n 40 --no-pager; return 1; }
+  systemctl enable --now clvps-haproxy.service
+  systemctl is-active --quiet clvps-haproxy.service || { journalctl -u clvps-haproxy.service -n 40 --no-pager; return 1; }
+  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 443/tcp; fi
+  echo "SSH TLS is available on public TCP 443 for SNI $domain."
+  echo "HAProxy routes that SNI to Stunnel -> Dropbear 2019.78."
+  echo "Other SNI values are routed to VLESS REALITY on Xray 127.0.0.1:1443."
+}
