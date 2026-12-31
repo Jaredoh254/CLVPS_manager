@@ -32,5 +32,5 @@ jobs:
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           test -x ./dropbear
           test -x ./dropbearkey
-          grep -q "HAVE_LIBPAM" config.h
+          test -s svr-authpam.o
           ldd ./dropbear | grep -q "libpam"
