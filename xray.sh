@@ -79,8 +79,10 @@ trojan_setup() {
     clvps_info "Ensure TCP 8443 is allowed in the VPS firewall and provider firewall."
 }
 
-case "${1:-}" in
-    setup) xray_setup ;;
-    trojan) shift; trojan_setup "$@" ;;
-    *) echo "Usage: $0 setup | trojan DOMAIN [CERT_FILE] [KEY_FILE]"; exit 2 ;;
-esac
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    case "${1:-}" in
+        setup) xray_setup ;;
+        trojan) shift; trojan_setup "$@" ;;
+        *) echo "Usage: $0 setup | trojan DOMAIN [CERT_FILE] [KEY_FILE]"; exit 2 ;;
+    esac
+fi
