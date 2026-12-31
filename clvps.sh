@@ -48,7 +48,7 @@ while true; do
   echo "5) Install/configure Xray (VLESS REALITY + VMess WS)"
   echo "6) Configure Trojan TLS (domain + certificate required)"
   echo "7) Install SSH WebSocket service"
-  echo "8) Build/install Dropbear 2019.78 (separate port)"
+  echo "8) Build/install Dropbear 2019.78 (WebSocket/TLS backend)"
   echo "9) Server status"
   echo "10) Manage VLESS / VMess / Trojan accounts"
   echo "0) Exit"
