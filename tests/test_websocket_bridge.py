@@ -133,6 +133,24 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
             response = websocket_handshake(client)
         self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
 
+    def test_bridge_fails_to_start_when_port_is_occupied(self):
+        public_port = free_port()
+        backend_port = free_port((public_port,))
+        with socket.socket() as occupied:
+            occupied.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            occupied.bind(("127.0.0.1", public_port))
+            occupied.listen(1)
+            process = subprocess.Popen(
+                [sys.executable, str(CTL), "ws-server", str(public_port), str(backend_port)],
+                cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            try:
+                self.assertIsNotNone(process.wait(timeout=5))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=3)
+
     def test_invalid_handshake_is_rejected(self):
         public_port = free_port()
         backend_port = free_port((public_port,))
