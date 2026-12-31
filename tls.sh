@@ -164,7 +164,7 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
-  /usr/bin/stunnel4 -test /etc/stunnel/clvps.conf || { echo "Stunnel rejected its configuration; public TCP 443 was not enabled." >&2; return 1; }
+  # Stunnel 5 on Ubuntu has no portable -test mode; systemd startup below validates the live configuration.
   /usr/sbin/haproxy -c -f /etc/haproxy/clvps.cfg || { echo "HAProxy rejected its configuration; public TCP 443 was not enabled." >&2; return 1; }
   systemctl stop clvps-haproxy.service 2>/dev/null || true
   systemctl daemon-reload
