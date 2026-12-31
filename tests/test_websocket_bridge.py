@@ -1,0 +1,151 @@
+import base64
+import os
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CTL = ROOT / "clvpsctl.py"
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def wait_listening(port, process, timeout=8):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise AssertionError("WebSocket bridge exited before listening")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return
+        except OSError:
+            time.sleep(0.05)
+    raise AssertionError("WebSocket bridge did not start listening")
+
+
+def websocket_handshake(sock):
+    key = base64.b64encode(os.urandom(16)).decode()
+    request = (
+        "GET / HTTP/1.1\r\n"
+        "Host: 127.0.0.1\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: keep-alive, Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    )
+    sock.sendall(request.encode())
+    response = bytearray()
+    while b"\r\n\r\n" not in response:
+        part = sock.recv(1)
+        if not part:
+            break
+        response.extend(part)
+    return bytes(response)
+
+
+def masked_frame(payload):
+    mask = os.urandom(4)
+    data = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+    if len(data) < 126:
+        header = bytes([0x82, 0x80 | len(data)])
+    elif len(data) < 65536:
+        header = bytes([0x82, 0x80 | 126]) + struct.pack("!H", len(data))
+    else:
+        header = bytes([0x82, 0x80 | 127]) + struct.pack("!Q", len(data))
+    return header + mask + data
+
+
+def read_server_frame(sock):
+    first, second = sock.recv(2)
+    length = second & 0x7f
+    if length == 126:
+        length = struct.unpack("!H", sock.recv(2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", sock.recv(8))[0]
+    payload = bytearray()
+    while len(payload) < length:
+        part = sock.recv(length - len(payload))
+        if not part:
+            raise ConnectionError("bridge closed before returning SSH data")
+        payload.extend(part)
+    return first & 0x0f, bytes(payload)
+
+
+class WebSocketBridgeIntegrationTests(unittest.TestCase):
+    def start_bridge(self, public_port, backend_port):
+        process = subprocess.Popen(
+            [sys.executable, str(CTL), "ws-server", str(public_port), str(backend_port)],
+            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.addCleanup(self.stop_process, process)
+        wait_listening(public_port, process)
+        return process
+
+    @staticmethod
+    def stop_process(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+
+    def test_backend_unavailable_returns_503_before_upgrade(self):
+        public_port, backend_port = free_port(), free_port()
+        self.start_bridge(public_port, backend_port)
+        with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
+            response = websocket_handshake(client)
+        self.assertIn(b"503", response.split(b"\r\n", 1)[0])
+        self.assertNotIn(b"101 Switching Protocols", response)
+
+    def test_websocket_stream_is_forwarded_to_ssh_backend(self):
+        public_port, backend_port = free_port(), free_port()
+        backend_ready = threading.Event()
+
+        def echo_backend():
+            with socket.socket() as listener:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                listener.bind(("127.0.0.1", backend_port))
+                listener.listen(1)
+                listener.settimeout(5)
+                backend_ready.set()
+                try:
+                    conn, _ = listener.accept()
+                    with conn:
+                        while True:
+                            data = conn.recv(65536)
+                            if not data:
+                                break
+                            conn.sendall(data)
+                except (OSError, TimeoutError):
+                    pass
+
+        backend = threading.Thread(target=echo_backend, daemon=True)
+        backend.start()
+        self.assertTrue(backend_ready.wait(2))
+        self.start_bridge(public_port, backend_port)
+
+        with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
+            client.settimeout(3)
+            response = websocket_handshake(client)
+            self.assertIn(b"101 Switching Protocols", response)
+            payload = b"SSH protocol integration test"
+            client.sendall(masked_frame(payload))
+            opcode, echoed = read_server_frame(client)
+            self.assertEqual(opcode, 2)
+            self.assertEqual(echoed, payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
