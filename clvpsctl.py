@@ -384,9 +384,6 @@ def ws_server(port, ssh_port=2222):
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
-            if not max_clients.acquire(blocking=False):
-                self.send_error(503, "WebSocket session limit reached")
-                return
             upstream = None
             client = self.connection
             try:
@@ -457,7 +454,6 @@ def ws_server(port, ssh_port=2222):
             finally:
                 if upstream is not None:
                     upstream.close()
-                max_clients.release()
 
         def log_message(self, *args):
             pass
@@ -465,6 +461,32 @@ def ws_server(port, ssh_port=2222):
     class Server(ThreadingHTTPServer):
         daemon_threads = True
         allow_reuse_address = True
+
+        # Enforce the session cap before ThreadingMixIn creates a worker
+        # thread, preventing unbounded request-thread creation under load.
+        def process_request(self, request, client_address):
+            if not max_clients.acquire(blocking=False):
+                try:
+                    request.sendall(
+                        b"HTTP/1.1 503 Service Unavailable\\r\\n"
+                        b"Connection: close\\r\\n"
+                        b"Content-Length: 0\\r\\n\\r\\n"
+                    )
+                except OSError:
+                    pass
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except Exception:
+                max_clients.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                max_clients.release()
 
     Server(("0.0.0.0", int(port)), Handler).serve_forever()
 
