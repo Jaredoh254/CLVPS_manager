@@ -138,14 +138,14 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
         backend_port = free_port((public_port,))
         self.start_bridge(public_port, backend_port)
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
-            client.sendall(b"GET / HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n")
+            client.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
             response = bytearray()
-            while b"\\r\\n\\r\\n" not in response:
+            while b"\r\n\r\n" not in response:
                 part = client.recv(1)
                 if not part:
                     break
                 response.extend(part)
-        self.assertIn(b"400", bytes(response).split(b"\\r\\n", 1)[0])
+        self.assertIn(b"400", bytes(response).split(b"\r\n", 1)[0])
 
     def test_websocket_stream_is_forwarded_to_ssh_backend(self):
         public_port, backend_port = free_port(), free_port()
