@@ -32,9 +32,12 @@ jobs:
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           test -x ./dropbear
           test -x ./dropbearkey
-          echo "Checking that the Dropbear executable contains PAM references..."
-          readelf -Ws ./dropbear | grep -E 'pam_start|pam_authenticate|pam_acct_mgmt'
+          echo "Checking that Dropbear was configured with PAM authentication..."
+          grep -Eq '^[[:space:]]*#define[[:space:]]+ENABLE_SVR_PAM_AUTH([[:space:]]|$)' config.h
+          echo "Checking that the PAM authentication object was built..."
+          test -s svr-authpam.o
           echo "Checking that the Dropbear executable links to the PAM runtime..."
-          ldd ./dropbear
-          ldd ./dropbear | grep -q 'libpam\.so'
+          ldd ./dropbear | tee dropbear-ldd.txt
+          grep -Eq 'libpam\.so' dropbear-ldd.txt
+          echo "Dropbear 2019.78 PAM build verified."
           echo "Dropbear 2019.78 PAM build verified."
