@@ -13,7 +13,7 @@ CLVPS Manager targets fresh Ubuntu 24.04 LTS VPS instances and provides a termin
 | VMess WebSocket | 8081 | Path `/planb-ws`; no TLS on this listener |
 | Trojan TLS | 8443 | Optional; requires a valid domain certificate and matching private key |
 
-Port 443 is shared using TCP passthrough and SNI inspection; HAProxy does not terminate TLS. SSH TLS and VLESS REALITY cannot bind the same public socket independently. Port 80 must be free for the direct WebSocket bridge; it cannot independently share a listener with Nginx or another HTTP server.
+Port 443 is shared using TCP passthrough and SNI inspection; HAProxy does not terminate TLS. SSH TLS and VLESS REALITY cannot bind the same public socket independently. If port 80 is free, the WebSocket bridge binds directly to it. If Nginx already owns port 80, CLVPS can instead bind the bridge to 127.0.0.1:7080 and generate an Nginx reverse-proxy snippet for the `/clvps-ws` path. The snippet is not inserted into or reloaded with existing site configuration automatically.
 
 ## Installation and setup
 
@@ -25,7 +25,7 @@ The bootstrap installer supports Ubuntu 24.04 only. It installs the manager, hel
 4. Configure SSH TLS shared port 443 (option 9), supplying a DNS hostname and its valid certificate/key.
 5. Configure Trojan TLS on port 8443 (option 6) only if needed.
 
-Allow the corresponding ports in both UFW (if active) and the VPS provider firewall. Keep OpenSSH port 22 available. Port 80 must be free; if Nginx or another web server is already bound there, the WebSocket service cannot bind directly. Do not run experimental versions on a production VPS.
+Allow the corresponding ports in both UFW (if active) and the VPS provider firewall. Keep OpenSSH port 22 available. When Nginx already owns port 80, add the generated `/etc/nginx/snippets/clvps-ws.conf` include inside the intended `server { }` block, then validate and reload Nginx with `nginx -t && systemctl reload nginx`. CLVPS deliberately does not edit or reload your existing website configuration. WebSocket clients must use path `/clvps-ws` in this mode. Do not run experimental versions on a production VPS.
 
 ## Account management
 
