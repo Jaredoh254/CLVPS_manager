@@ -16,3 +16,21 @@ jobs:
         run: python3 -m py_compile clvpsctl.py
       - name: Run syntax check script and regression tests
         run: bash ./syntax-check.sh
+  dropbear-pam-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Dropbear build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl libpam0g-dev libtomcrypt-dev libtommath-dev
+      - name: Build Dropbear 2019.78 with PAM
+        run: |
+          curl -fL --retry 3 -o dropbear.tar.bz2 https://matt.ucc.asn.au/dropbear/releases/dropbear-2019.78.tar.bz2
+          tar -xjf dropbear.tar.bz2
+          cd dropbear-2019.78
+          ./configure --prefix=/usr/local --disable-zlib --enable-pam
+          make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
+          test -x ./dropbear
+          test -x ./dropbearkey
+          grep -q "HAVE_LIBPAM" config.h
+          ldd ./dropbear | grep -q "libpam"
