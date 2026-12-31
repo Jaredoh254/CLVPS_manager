@@ -66,7 +66,8 @@ jobs:
         run: |
           test "$(. /etc/os-release && echo "$VERSION_ID")" = "24.04"
           test -d /run/systemd/system
-          systemctl is-system-running --wait || test "$?" -eq 0
+          test "$(ps -p 1 -o comm= | tr -d ' ')" = "systemd"
+          systemctl show-environment >/dev/null
       - name: Run installer on disposable clean runner
         run: sudo bash ./install.sh
       - name: Verify installed manager and expiry timer
