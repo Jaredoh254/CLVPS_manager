@@ -14,6 +14,18 @@ SPEC.loader.exec_module(ctl)
 
 
 class ProtocolAccountLifecycleTests(unittest.TestCase):
+    def test_xray_x25519_parser_accepts_current_password_label_formats(self):
+        import base64
+        private = base64.urlsafe_b64encode(b"p" * 32).decode().rstrip("=")
+        public = base64.urlsafe_b64encode(b"q" * 32).decode().rstrip("=")
+        for label in ("Password", "Password (PublicKey)"):
+            with self.subTest(label=label):
+                parsed_private, parsed_public = ctl.parse_x25519_output(
+                    f"PrivateKey: {private}\\n{label}: {public}\\nHash32: ignored"
+                )
+                self.assertEqual(parsed_private, private)
+                self.assertEqual(parsed_public, public)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         base = Path(self.temp.name)
