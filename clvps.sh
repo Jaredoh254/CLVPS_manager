@@ -12,6 +12,7 @@ protocol_accounts_menu() {
   while true; do
     echo
     echo "===== PLAN B NET PROTOCOL ACCOUNTS ====="
+    echo "Customer connection limit: UNLIMITED (default)"
     echo "1) Create VLESS account"
     echo "2) Create VMess account"
     echo "3) Create Trojan account"
