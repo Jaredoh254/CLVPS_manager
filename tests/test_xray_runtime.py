@@ -2,6 +2,7 @@
 """Validate and start all managed Xray inbound types using a real Xray binary."""
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -17,6 +18,7 @@ def free_port():
         return sock.getsockname()[1]
 
 
+@unittest.skipUnless(shutil.which("xray"), "Xray binary not installed; runtime test runs in dedicated CI job")
 class XrayRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
