@@ -35,7 +35,7 @@ Customer accounts start with **unlimited simultaneous connections per customer**
 
 ## Validation status
 
-The latest GitHub Actions workflow on `main` passed all six jobs (run #141):
+The latest GitHub Actions workflow on `main` passed all six jobs (run #143):
 
 - Shell syntax, Python compilation, and protocol-account regression tests, including create/delete/renew/expiry and rollback cases.
 - Dropbear 2019.78 build with PAM, real password authentication, and expired-account rejection.
