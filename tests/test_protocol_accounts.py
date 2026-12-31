@@ -1,9 +1,11 @@
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from contextlib import redirect_stdout
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("clvpsctl", ROOT / "clvpsctl.py")
@@ -150,6 +152,58 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
                 ctl.expire_protocol_accounts()
         self.assertEqual(ctl.load_protocol_db(), before)
         self.assertEqual(len(self.read_config()["inbounds"][1]["settings"]["clients"]), 1)
+
+
+    def test_client_info_generates_links_for_all_managed_protocols(self):
+        import base64
+        import urllib.parse
+
+        vless_id = "00000000-0000-4000-8000-000000000001"
+        vmess_id = "00000000-0000-4000-8000-000000000002"
+        trojan_password = "test-trojan-password"
+        public_key = base64.urlsafe_b64encode(b"p" * 32).decode().rstrip("=")
+        short_id = "0123456789abcdef"
+        ctl.CFG.write_text(json.dumps({
+            "inbounds": [
+                {
+                    "tag": "clvps-vless-reality", "protocol": "vless", "port": 1443,
+                    "listen": "127.0.0.1",
+                    "settings": {"clients": [{"email": "alice", "id": vless_id,
+                                                "flow": "xtls-rprx-vision"}]},
+                    "streamSettings": {"network": "raw", "security": "reality",
+                                       "realitySettings": {"serverNames": ["www.microsoft.com"],
+                                                           "shortIds": [short_id]}}
+                },
+                {
+                    "tag": "clvps-vmess-ws", "protocol": "vmess", "port": 8081,
+                    "listen": "0.0.0.0",
+                    "settings": {"clients": [{"email": "bob", "id": vmess_id}]},
+                    "streamSettings": {"network": "ws",
+                                       "wsSettings": {"path": "/planb-ws"}}
+                },
+                {
+                    "tag": "clvps-trojan", "protocol": "trojan", "port": 8443,
+                    "listen": "0.0.0.0",
+                    "settings": {"clients": [{"email": "carol", "password": trojan_password}]},
+                    "streamSettings": {"network": "raw", "security": "tls",
+                                       "tlsSettings": {"serverName": "ssh.example.com"}}
+                }
+            ]
+        }))
+        ctl.META = ctl.CFG.parent / "xray-admin.json"
+        ctl.META.write_text(json.dumps({"reality_public": public_key}))
+
+        output = io.StringIO()
+        with redirect_stdout(output):
+            ctl.client_info("203.0.113.10")
+        links = output.getvalue()
+
+        self.assertIn(f"vless://{vless_id}@203.0.113.10:443?", links)
+        self.assertIn("sni=www.microsoft.com", links)
+        self.assertIn("pbk=" + urllib.parse.quote(public_key, safe=""), links)
+        self.assertIn("vmess://", links)
+        self.assertIn("trojan://test-trojan-password@203.0.113.10:8443?", links)
+        self.assertIn("sni=ssh.example.com", links)
 
 if __name__ == "__main__":
     unittest.main()
