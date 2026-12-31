@@ -120,7 +120,9 @@ backend vless
                     f"connect = 127.0.0.1:{ssh_backend}\\n"
                     f"cert = {cert}\\nkey = {key}\\n"
                 )
-                # Ubuntu stunnel4 has no -test option. Start the daemon and\n                # verify that its TLS listener becomes available.\n                stunnel_proc = subprocess.Popen(["stunnel4", str(stunnel_cfg)],
+                # Ubuntu stunnel4 has no -test option; verify by starting it.
+                stunnel_proc = subprocess.Popen(["stunnel4", str(stunnel_cfg)],
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
