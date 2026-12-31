@@ -644,6 +644,38 @@ def protocol_account(action, protocol, username, days=None):
 
     raise SystemExit("Action must be create, delete, renew, or list.")
 
+
+def expire_protocol_accounts():
+    today = __import__("datetime").date.today().isoformat()
+    db = load_protocol_db()
+    expired = {key for key, record in db.items()
+               if isinstance(record, dict) and record.get("expires", "9999-12-31") < today}
+    if not expired:
+        print("No expired protocol accounts.")
+        return
+    cfg = json.loads(CFG.read_text(encoding="utf-8"))
+    changed = False
+    for protocol, (tag, _) in MANAGED_INBOUNDS.items():
+        inbound = next((item for item in cfg.get("inbounds", [])
+                        if isinstance(item, dict) and item.get("tag") == tag), None)
+        if not inbound:
+            continue
+        clients = inbound.get("settings", {}).get("clients", [])
+        kept = []
+        for client in clients:
+            key = f"{protocol}:{client.get('email', '')}" if isinstance(client, dict) else ""
+            if key in expired:
+                changed = True
+            else:
+                kept.append(client)
+        inbound.setdefault("settings", {})["clients"] = kept
+    if changed:
+        commit_xray_config(cfg, "xray-before-expiry-cleanup")
+    for key in expired:
+        db.pop(key, None)
+    save_protocol_db(db)
+    print(f"Removed {len(expired)} expired protocol account record(s).")
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -664,6 +696,8 @@ def main(argv=None):
             action, protocol, username, *rest = args
             days = rest[0] if rest else None
             protocol_account(action, protocol, username, days)
+        elif command == "expire" and not args:
+            expire_protocol_accounts()
         else:
             raise SystemExit("Invalid command or arguments. Run without arguments for usage.")
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
