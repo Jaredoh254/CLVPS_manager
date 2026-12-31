@@ -18,7 +18,7 @@ Open the relevant TCP ports in both the VPS firewall and provider firewall. Do n
 
 ## Installation status
 
-This repository is not yet certified for production use. Syntax checks do not prove that the services, client links, authentication, expiry enforcement, connection limits, or WebSocket interoperability work end-to-end.
+This repository is still under development and is not certified for production use. The current installer deploys the management foundation; it does not automatically configure every service. Syntax checks do not prove live service startup, authentication, expiry enforcement, client links, or WebSocket interoperability.
 
 Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimental scripts on a production server.
 
