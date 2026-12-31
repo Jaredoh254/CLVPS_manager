@@ -405,13 +405,20 @@ def ws_server(port, ssh_port=2222):
                 accept = base64.b64encode(hashlib.sha1(
                     (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
                 ).digest()).decode()
+                # Establish the SSH backend before acknowledging the WebSocket
+                # upgrade. Otherwise clients can receive HTTP 101 even when
+                # Dropbear is down, leaving them with a false-positive session.
+                try:
+                    upstream = socket.create_connection(("127.0.0.1", ssh_port), timeout=5)
+                except OSError:
+                    self.send_error(503, "SSH backend unavailable")
+                    return
+                upstream.settimeout(300)
                 self.send_response(101, "Switching Protocols")
                 self.send_header("Upgrade", "websocket")
                 self.send_header("Connection", "Upgrade")
                 self.send_header("Sec-WebSocket-Accept", accept)
                 self.end_headers()
-                upstream = socket.create_connection(("127.0.0.1", ssh_port), timeout=10)
-                upstream.settimeout(300)
 
                 def client_to_ssh():
                     try:
