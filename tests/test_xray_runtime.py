@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import tempfile
 import time
@@ -103,6 +104,18 @@ class XrayRuntimeTests(unittest.TestCase):
                             time.sleep(0.1)
                     else:
                         self.fail(f"Xray did not open managed inbound port {port}")
+                # A listening TCP socket alone does not prove Trojan TLS works.
+                # Complete a real TLS handshake against the running Trojan inbound
+                # and verify that Xray presents the certificate configured above.
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                with socket.create_connection(("127.0.0.1", ports[2]), timeout=3) as raw:
+                    with context.wrap_socket(raw, server_hostname="localhost") as tls:
+                        self.assertIn(tls.version(), ("TLSv1.2", "TLSv1.3"))
+                        peer_cert = tls.getpeercert(binary_form=True)
+                        self.assertTrue(peer_cert, "Trojan inbound did not present a TLS certificate")
+                        self.assertGreater(len(peer_cert), 100, "Trojan TLS certificate was unexpectedly empty")
             finally:
                 process.terminate()
                 try:
