@@ -6,9 +6,9 @@ dropbear_setup() {
   echo "It uses port 2222 and does not change OpenSSH or port 22."
   read -r -p "Continue? [y/N]: " yn
   [[ "$yn" =~ ^[Yy]$ ]] || return
-  local tmp
+  local tmp original_dir="$PWD"
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' RETURN
+  trap 'cd "$original_dir" 2>/dev/null || true; rm -rf "$tmp"' RETURN
   cd "$tmp"
   curl -fL --retry 3 -o dropbear.tar.bz2 https://matt.ucc.asn.au/dropbear/releases/dropbear-2019.78.tar.bz2
   tar -xjf dropbear.tar.bz2
