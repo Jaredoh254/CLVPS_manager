@@ -152,11 +152,13 @@ jobs:
       - name: Install Xray and OpenSSL
         run: |
           sudo apt-get update
-          sudo apt-get install -y curl ca-certificates openssl
+          sudo apt-get install -y curl ca-certificates openssl haproxy stunnel4
           sudo bash -c "$(curl -fL --retry 3 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
           xray version
       - name: Validate and start VLESS REALITY, VMess WebSocket and Trojan TLS
         run: python3 tests/test_xray_runtime.py -v
+      - name: Verify real Stunnel and Xray share public 443 through HAProxy SNI
+        run: python3 tests/test_shared_443_runtime.py -v
   installer-smoke:
     runs-on: ubuntu-24.04
     steps:
