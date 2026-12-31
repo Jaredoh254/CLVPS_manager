@@ -123,7 +123,7 @@ def xray_init():
                 "or overwrite customer access; repair metadata first."
             )
         try:
-            parse_x25519_output(f"Private key: {private}\\nPublic key: {public}")
+            parse_x25519_output(f"Private key: {private}\nPublic key: {public}")
         except ValueError as exc:
             raise SystemExit("Existing REALITY key metadata is invalid: " + str(exc))
         short = short_ids[0]
@@ -210,16 +210,16 @@ def xray_init():
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(cfg, handle, indent=2)
-            handle.write("\\n")
+            handle.write("\n")
         os.chmod(candidate, 0o600)
         validation = subprocess.run(
             ["xray", "run", "-test", "-c", candidate],
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
         )
         if validation.returncode != 0:
-            raise SystemExit("Xray rejected the candidate config; existing config was left unchanged:\\n" + validation.stdout[-4000:])
+            raise SystemExit("Xray rejected the candidate config; existing config was left unchanged:\n" + validation.stdout[-4000:])
 
-        meta_tmp.write_text(json.dumps(meta, indent=2) + "\\n", encoding="utf-8")
+        meta_tmp.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         os.chmod(meta_tmp, 0o600)
         cfg_backup = backup_file(CFG, "xray-config")
         meta_backup = backup_file(META, "xray-metadata")
