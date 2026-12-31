@@ -3,6 +3,7 @@ CLVPS_LIB="/usr/local/lib/clvps"
 CLVPS_DB="/var/lib/clvps/users.tsv"
 CLVPS_CFG="/etc/clvps/config"
 clvps_root() { [[ $EUID -eq 0 ]] || { echo "Please run clvps as root."; return 1; }; }
+clvps_die() { echo "ERROR: $*" >&2; return 1; }
 clvps_pause() { read -r -p "Press Enter to continue..." _; }
 clvps_valid_user() { [[ "${1:-}" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{2,31}$ ]]; }
 clvps_random_hex() { openssl rand -hex "${1:-8}"; }
@@ -16,6 +17,6 @@ clvps_info() {
   echo "Memory: $(free -h | awk '/Mem:/ {print $3 " used / " $2 " total"}')"
   echo "Xray: $(systemctl is-active xray 2>/dev/null || echo not-installed)"
   echo "SSH: $(systemctl is-active ssh 2>/dev/null || echo unknown)"
-  echo "Dropbear: $(systemctl is-active dropbear 2>/dev/null || echo not-installed)"
+  echo "Dropbear: $(systemctl is-active clvps-dropbear 2>/dev/null || echo not-installed)"
   echo "PLAN B NET IS THE DEVELOPER"
 }
