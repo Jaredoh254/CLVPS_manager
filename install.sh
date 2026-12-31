@@ -12,8 +12,8 @@ SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 for f in core.sh clvps.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client; do
   [[ -s "$SRC/$f" ]] || { echo "Missing or empty package file: $f" >&2; exit 1; }
 done
-[[ -x "$SRC/syntax-check.sh" && -s "$SRC/tests/test_protocol_accounts.py" ]] || {
-  echo "Missing validation scripts/tests; refusing installation." >&2
+[[ -x "$SRC/syntax-check.sh" && -s "$SRC/tests/test_protocol_accounts.py" && -s "$SRC/tests/test_websocket_bridge.py" ]] || {
+  echo "Missing validation scripts or protocol/WebSocket integration tests; refusing installation." >&2
   exit 1
 }
 
