@@ -35,7 +35,8 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable --now clvps-ws
-  systemctl --no-pager --full status clvps-ws || true
+  systemctl is-active --quiet clvps-ws || { journalctl -u clvps-ws -n 40 --no-pager; return 1; }
+  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow "$port/tcp"; fi
   echo "WebSocket listens on TCP $port and forwards SSH to Dropbear 2019.78 at 127.0.0.1:2222."
   echo "Dropbear handles SSH authentication and account-expiry checks."
   echo "The bridge applies WebSocket validation, frame-size limits and a service-wide concurrency safeguard."
