@@ -29,13 +29,31 @@ jobs:
           tar -xjf dropbear.tar.bz2
           cd dropbear-2019.78
           ./configure --prefix=/usr/local --disable-zlib --enable-pam
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("default_options.h")
+          s = p.read_text()
+          replacements = {
+              "#define DROPBEAR_SVR_PASSWORD_AUTH 1": "#define DROPBEAR_SVR_PASSWORD_AUTH 0",
+              "#define DROPBEAR_SVR_PAM_AUTH 0": "#define DROPBEAR_SVR_PAM_AUTH 1",
+          }
+          for old, new in replacements.items():
+              if s.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one {old!r} in default_options.h")
+              s = s.replace(old, new)
+          p.write_text(s)
+          PY
+          grep -qx '#define DROPBEAR_SVR_PASSWORD_AUTH 0' default_options.h
+          grep -qx '#define DROPBEAR_SVR_PAM_AUTH 1' default_options.h
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           test -x ./dropbear
           test -x ./dropbearkey
           echo "Checking that the PAM authentication object was built..."
           test -s svr-authpam.o
-          echo "Checking that the PAM object references PAM authentication functions..."
-          nm -u svr-authpam.o | grep -E 'pam_start|pam_authenticate|pam_acct_mgmt'
+          echo "Checking that the PAM object references PAM authentication and account functions..."
+          nm -u svr-authpam.o | grep -q 'pam_start'
+          nm -u svr-authpam.o | grep -q 'pam_authenticate'
+          nm -u svr-authpam.o | grep -q 'pam_acct_mgmt'
           echo "Checking that the Dropbear executable links to the PAM runtime..."
           ldd ./dropbear | tee dropbear-ldd.txt
           grep -Eq 'libpam\.so' dropbear-ldd.txt
