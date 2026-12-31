@@ -288,7 +288,7 @@ def trojan_add(domain, cert, key):
     print("Trojan added on TCP 8443. Client link: clvps-client SERVER_IP_OR_HOST")
 
 
-def ws_server(port):
+def ws_server(port, ssh_port=2222):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import socket
     import threading
@@ -409,7 +409,7 @@ def ws_server(port):
                 self.send_header("Connection", "Upgrade")
                 self.send_header("Sec-WebSocket-Accept", accept)
                 self.end_headers()
-                upstream = socket.create_connection(("127.0.0.1", 22), timeout=10)
+                upstream = socket.create_connection(("127.0.0.1", ssh_port), timeout=10)
                 upstream.settimeout(300)
 
                 def client_to_ssh():
@@ -782,17 +782,20 @@ def expire_protocol_accounts():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
-        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT | client-info SERVER")
+        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT [SSH_BACKEND_PORT] | client-info SERVER")
     command, *args = argv
     try:
         if command == "xray-init" and not args:
             xray_init()
         elif command == "trojan-add" and len(args) == 3:
             trojan_add(*args)
-        elif command == "ws-server" and len(args) == 1:
+        elif command == "ws-server" and len(args) in (1, 2):
             if not args[0].isdigit() or not (1 <= int(args[0]) <= 65535):
                 raise SystemExit("WebSocket port must be between 1 and 65535.")
-            ws_server(int(args[0]))
+            ssh_port = args[1] if len(args) == 2 else "2222"
+            if not ssh_port.isdigit() or not (1 <= int(ssh_port) <= 65535):
+                raise SystemExit("SSH backend port must be between 1 and 65535.")
+            ws_server(int(args[0]), int(ssh_port))
         elif command == "client-info" and len(args) == 1:
             client_info(args[0])
         elif command == "account" and len(args) in (3, 4):
