@@ -47,7 +47,8 @@ for path in "${TARGETS[@]}"; do
 done
 if (("${#EXISTING[@]}" > 0)); then
   tar -czpf "$BACKUP_ARCHIVE" -C / "${EXISTING[@]}"
-  echo "Previous CLVPS files backed up: $BACKUP_ARCHIVE"
+  tar -tzf "$BACKUP_ARCHIVE" >/dev/null
+  echo "Previous CLVPS files backed up and verified: $BACKUP_ARCHIVE"
 fi
 
 TIMER_WAS_ACTIVE=0
@@ -59,8 +60,8 @@ rollback_install() {
   local rc="${1:-1}"
   (( ROLLBACK_DONE == 0 )) || return "$rc"
   ROLLBACK_DONE=1
-  trap - ERR
-  echo "Installation failed; restoring previous CLVPS files..." >&2
+  trap - ERR INT TERM
+  echo "Installation failed or was interrupted; restoring previous CLVPS files..." >&2
   systemctl stop clvps-expiry.timer 2>/dev/null || true
   for path in "${TARGETS[@]}"; do rm -rf -- "/$path"; done
   if [[ -s "$BACKUP_ARCHIVE" ]]; then
@@ -78,6 +79,8 @@ rollback_install() {
   return "$rc"
 }
 trap 'rollback_install $?' ERR
+trap 'rollback_install 130; exit 130' INT
+trap 'rollback_install 143; exit 143' TERM
 
 install -d -m 0755 /usr/local/lib/clvps /etc/clvps /var/lib/clvps
 install -m 0755 "$SRC/clvps.sh" /usr/local/sbin/clvps
@@ -120,7 +123,7 @@ systemctl is-active --quiet clvps-expiry.timer
 python3 -m py_compile /usr/local/lib/clvps/clvpsctl.py
 systemctl list-timers --all clvps-expiry.timer --no-pager >/dev/null
 
-trap - ERR
+trap - ERR INT TERM
 echo
 echo "CLVPS management foundation installed and verified."
 echo "Run: clvps"
