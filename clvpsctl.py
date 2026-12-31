@@ -790,8 +790,8 @@ def main(argv=None):
         elif command == "trojan-add" and len(args) == 3:
             trojan_add(*args)
         elif command == "ws-server" and len(args) == 1:
-            if not args[0].isdigit() or not (1024 <= int(args[0]) <= 65535):
-                raise SystemExit("WebSocket port must be between 1024 and 65535.")
+            if not args[0].isdigit() or not (1 <= int(args[0]) <= 65535):
+                raise SystemExit("WebSocket port must be between 1 and 65535.")
             ws_server(int(args[0]))
         elif command == "client-info" and len(args) == 1:
             client_info(args[0])
