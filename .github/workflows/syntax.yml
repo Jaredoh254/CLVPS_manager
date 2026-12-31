@@ -145,6 +145,18 @@ jobs:
           test "$NEW_PID" != "$OLD_PID"
           sudo systemctl is-active --quiet clvps-ws-ci.service
           echo "systemd successfully restarted the WebSocket bridge after forced process termination."
+  xray-runtime:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Xray and OpenSSL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates openssl
+          sudo bash -c "$(curl -fL --retry 3 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+          xray version
+      - name: Validate and start VLESS REALITY, VMess WebSocket and Trojan TLS
+        run: python3 tests/test_xray_runtime.py -v
   installer-smoke:
     runs-on: ubuntu-24.04
     steps:
