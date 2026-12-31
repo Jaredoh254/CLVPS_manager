@@ -619,11 +619,18 @@ def protocol_account(action, protocol, username, days=None):
         return
 
     if action == "delete":
-        if not any(isinstance(c, dict) and c.get("email") == username for c in clients):
+        existing = any(
+            isinstance(c, dict) and c.get("email") == username for c in clients
+        )
+        if not existing and not entry:
             raise SystemExit("Account not found.")
-        inbound["settings"]["clients"] = [c for c in clients if not (isinstance(c, dict) and c.get("email") == username)]
+        if existing:
+            inbound["settings"]["clients"] = [
+                c for c in clients
+                if not (isinstance(c, dict) and c.get("email") == username)
+            ]
+            commit_xray_config(cfg, "xray-before-account-delete")
         db.pop(key, None)
-        commit_xray_config(cfg, "xray-before-account-delete")
         save_protocol_db(db)
         print(f"Deleted {protocol.upper()} account {username}.")
         return
