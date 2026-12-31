@@ -91,7 +91,7 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         ctl.META = ctl.CFG.parent / "xray-admin.json"
         ctl.CFG.write_text(json.dumps({
             "inbounds": [
-                {"tag": "third-party-vless", "protocol": "vless", "port": 443,
+                {"tag": "third-party-vless", "protocol": "vless", "port": 9443,
                  "settings": {"clients": [{"id": "existing"}]}},
                 {"tag": "third-party-trojan", "protocol": "trojan", "port": 9443,
                  "settings": {"clients": [{"password": "keep-me"}]}}
