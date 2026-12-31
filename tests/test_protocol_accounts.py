@@ -211,6 +211,31 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         self.assertEqual(vmess["streamSettings"]["network"], "ws")
         self.assertEqual(vmess["streamSettings"]["wsSettings"]["path"], "/planb-ws")
 
+    def test_trojan_tls_inbound_is_validated_and_starts_without_default_users(self):
+        import tempfile
+        cert_dir = Path(self.temp.name)
+        cert = cert_dir / "fullchain.pem"
+        key = cert_dir / "privkey.pem"
+        cert.write_text("test certificate")
+        key.write_text("test private key")
+        ctl.CFG.write_text(json.dumps({"inbounds": [], "outbounds": [{"protocol": "freedom"}]}))
+        with patch.object(
+            ctl.subprocess, "run",
+            return_value=type("Result", (), {"returncode": 0, "stdout": "configuration ok"})()
+        ):
+            with patch.object(ctl, "backup_file", return_value=None):
+                ctl.trojan_add("trojan.example.com", str(cert), str(key))
+        cfg = self.read_config()
+        inbound = next(i for i in cfg["inbounds"] if i.get("tag") == "clvps-trojan")
+        self.assertEqual((inbound["listen"], inbound["port"]), ("0.0.0.0", 8443))
+        self.assertEqual(inbound["protocol"], "trojan")
+        self.assertEqual(inbound["streamSettings"]["security"], "tls")
+        self.assertEqual(
+            inbound["streamSettings"]["tlsSettings"]["certificates"][0]["certificateFile"],
+            str(cert)
+        )
+        self.assertEqual(inbound["settings"]["clients"], [])
+
     def test_client_info_generates_links_for_all_managed_protocols(self):
         import base64
         import urllib.parse
