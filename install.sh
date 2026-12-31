@@ -6,7 +6,7 @@ set -Eeuo pipefail
   echo "CLVPS currently supports Ubuntu 24.04 only."; exit 1;
 }
 SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-for f in core.sh clvps.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh clvpsctl.py clvps-client; do
+for f in core.sh clvps.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py clvps-client; do
   [[ -f "$SRC/$f" ]] || { echo "Missing package file: $f"; exit 1; }
 done
 [[ -x "$SRC/syntax-check.sh" && -f "$SRC/tests/test_protocol_accounts.py" ]] || {
@@ -25,7 +25,7 @@ apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates jq python3 openssl build-essential zlib1g-dev libtomcrypt-dev libtommath-dev libpam0g-dev
 install -m 0755 "$SRC/clvps.sh" /usr/local/sbin/clvps
 install -m 0755 "$SRC/clvps-client" /usr/local/sbin/clvps-client
-for f in core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh clvpsctl.py; do
+for f in core.sh ssh_accounts.sh xray.sh ws.sh dropbear.sh tls.sh clvpsctl.py; do
   install -m 0644 "$SRC/$f" "/usr/local/lib/clvps/$f"
 done
 touch /etc/clvps/config /var/lib/clvps/users.tsv
