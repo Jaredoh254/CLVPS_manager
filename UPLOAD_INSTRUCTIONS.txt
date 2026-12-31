@@ -1,0 +1,10 @@
+CLVPS CLEANUP PATCH — UPLOAD INSTRUCTIONS
+
+1. Extract this ZIP.
+2. Open Jaredoh254/CLVPS_manager on the main branch.
+3. Replace the existing root-level xray.sh with this ZIP's xray.sh.
+4. Replace the existing root-level README.md with this ZIP's README.md.
+5. Delete the obsolete root-level install-phase2.sh.
+6. Commit the changes to main.
+
+Do not run install.sh or install-phase2.sh yet. This patch is a repository cleanup step, not approval for production installation.

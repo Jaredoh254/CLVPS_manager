@@ -1,26 +1,51 @@
-# CLVPS Manager — PLAN B NET (client command patch)
+# CLVPS Manager
 
-This patch adds the missing `clvps-client` command to the existing v0.2 package.
+CLVPS Manager is an Ubuntu 24.04 LTS VPS management project under development.
+It is intended to provide a terminal-based manager branded **PLAN B NET**.
 
-## Files in this patch
-Replace these existing files on the repository `main` branch:
-- `install.sh`
-- `clvpsctl.py`
-- `syntax-check.sh`
+## Intended service layout
 
-Add this new file:
-- `clvps-client`
+| Service | Intended port | Notes |
+|---|---:|---|
+| OpenSSH | 22 | Existing system SSH service |
+| SSH over WebSocket | 8080 | Custom WebSocket-to-SSH service; interoperability still requires runtime testing |
+| Dropbear | 2222 | Dropbear 2019.78 built from source |
+| VLESS REALITY + Vision | 443 | IP-based primary Xray protocol |
+| VMess over WebSocket | 8081 | Path `/planb-ws`; this listener does not itself provide TLS |
+| Trojan | 8443 | Optional; requires a valid domain certificate and matching private key |
 
-Keep the other existing files unchanged.
+Open the relevant TCP ports in both the VPS firewall and provider firewall. Do not expose optional ports unless the related service is configured.
 
-## What the command does
-After the updated package is installed, run:
-```bash
-sudo clvps-client SERVER_IP_OR_HOST
-```
-It reads the existing Xray configuration and prints VLESS REALITY and Trojan links only when their required settings are present.
+## Installation status
 
-It deliberately reports VMess as local-only when its inbound is bound to `127.0.0.1`; it does not fabricate a public VMess link. A public WebSocket reverse-proxy/front-end still needs to be implemented and configured before VMess WS can be advertised to clients.
+This repository is not yet certified for production use. Syntax checks do not prove that the services, client links, authentication, expiry enforcement, connection limits, or WebSocket interoperability work end-to-end.
 
-## Important
-This patch does not make the whole CLVPS manager production-ready. It fixes the missing command only. Run `bash -n` and `python3 -m py_compile` checks before deployment, and test on a fresh Ubuntu 24.04 VPS. Do not overwrite the repository's other files.
+Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimental scripts on a production server.
+
+## Repository files
+
+- `install.sh` — initial installer.
+- `clvps.sh` — terminal menu.
+- `clvpsctl.py` — Xray configuration and client helper.
+- `xray.sh` — Xray and optional Trojan setup.
+- `ssh_accounts.sh` — SSH account operations.
+- `ws.sh` — SSH WebSocket service.
+- `dropbear.sh` — Dropbear 2019.78 setup.
+- `core.sh` — shared helpers.
+- `syntax-check.sh` — syntax-only checks.
+- `clvps-client` — client information helper.
+
+`install-phase2.sh` is obsolete and must not be run. Remove it from the repository.
+
+## Branding
+
+Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER**.
+
+## Important limitations to resolve before production
+
+- Runtime-test Dropbear 2019.78 compilation, service startup, and authentication.
+- Test SSH WebSocket handshakes, frame handling, and common client compatibility.
+- Verify account expiry and connection-limit enforcement end-to-end.
+- Verify Xray protocol configuration against the installed Xray release.
+- Confirm firewall behavior and client links on a clean VPS.
+- Trojan requires a trusted, unexpired certificate whose hostname and key match the configured domain.

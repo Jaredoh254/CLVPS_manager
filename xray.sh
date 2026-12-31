@@ -1,37 +1,86 @@
 #!/usr/bin/env bash
+set -Eeuo pipefail
+
 source /usr/local/lib/clvps/core.sh
+
 xray_setup() {
-  clvps_root || return
-  echo "Installing Xray-core using the upstream project's install-release script..."
-  bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
-  command -v xray >/dev/null || { echo "Xray binary not found; stopping."; return 1; }
-  mkdir -p /usr/local/etc/xray
-  python3 /usr/local/lib/clvps/clvpsctl.py xray-init || { echo "Xray initialization failed; existing config was not replaced."; return 1; }
-  xray run -test -c /usr/local/etc/xray/config.json || { echo "Xray config validation failed; not restarting service."; return 1; }
-  systemctl enable xray
-  if ! systemctl restart xray; then
-    echo "Xray failed to restart. Recent service log:"
-    journalctl -u xray -n 40 --no-pager
-    return 1
-  fi
-  systemctl is-active --quiet xray || { echo "Xray is not active; check journalctl -u xray."; return 1; }
-  echo "VLESS REALITY + Vision: TCP 443."
-  echo "VMess WebSocket: TCP 8081, path /planb-ws."
-  echo "SSH WebSocket default: TCP 8080 (separate listener)."
-  echo "If UFW is active, allow TCP 443 and 8081. Only open 8080 when SSH WebSocket is installed."
-  echo "Client details: clvps-client SERVER_IP_OR_HOST"
+    clvps_root
+    if ! command -v xray >/dev/null 2>&1; then
+        apt-get update
+        apt-get install -y curl ca-certificates
+        bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+    fi
+    install -d -m 0755 /usr/local/etc/xray
+    python3 /usr/local/lib/clvps/clvpsctl.py xray-init
+    xray run -test -c /usr/local/etc/xray/config.json
+    systemctl enable xray
+    systemctl restart xray
+    systemctl is-active --quiet xray || {
+        journalctl -u xray -n 50 --no-pager
+        clvps_die "Xray did not start."
+    }
+    clvps_info "Xray is active: VLESS REALITY TCP 443; VMess WS TCP 8081 path /planb-ws."
+    clvps_info "SSH WebSocket uses TCP 8080. Open the required ports in your firewall."
 }
+
 trojan_setup() {
-  clvps_root || return
-  command -v xray >/dev/null || { echo "Install Xray first (menu option 5)."; return; }
-  read -r -p "Domain name (DNS must point to this VPS): " domain
-  [[ "$domain" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain."; return; }
-  read -r -p "Full certificate path: " cert
-  read -r -p "Full private-key path: " key
-  [[ -s "$cert" && -s "$key" ]] || { echo "Certificate/key file missing or empty."; return; }
-  python3 /usr/local/lib/clvps/clvpsctl.py trojan-add "$domain" "$cert" "$key" || return
-  xray run -test -c /usr/local/etc/xray/config.json || { echo "Xray config test failed; not restarting."; return 1; }
-  systemctl restart xray
-  systemctl is-active --quiet xray || { echo "Xray failed to start; inspect journalctl -u xray."; return 1; }
-  echo "Trojan listener added on TCP 8443. Ensure TCP 8443 is reachable and the certificate is valid."
+    clvps_root
+    local domain="${1:-}"
+    local cert="${2:-/etc/letsencrypt/live/${1:-}/fullchain.pem}"
+    local key="${3:-/etc/letsencrypt/live/${1:-}/privkey.pem}"
+    local backup_dir="/var/backups/clvps"
+    local backup config cert_pub key_pub
+
+    [[ "$domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] ||
+        clvps_die "Enter a valid domain name (not an IP address)."
+    [[ -s "$cert" && -s "$key" ]] || clvps_die "Certificate or private key file is missing/empty."
+    command -v openssl >/dev/null 2>&1 || clvps_die "OpenSSL is required."
+
+    openssl x509 -in "$cert" -noout >/dev/null 2>&1 ||
+        clvps_die "The certificate cannot be parsed."
+    openssl pkey -in "$key" -noout >/dev/null 2>&1 ||
+        clvps_die "The private key cannot be parsed."
+    openssl x509 -in "$cert" -checkend 0 -noout >/dev/null 2>&1 ||
+        clvps_die "The certificate is expired."
+    openssl x509 -in "$cert" -noout -checkhost "$domain" >/dev/null 2>&1 ||
+        clvps_die "The certificate does not cover ${domain}."
+
+    cert_pub="$(mktemp)"
+    key_pub="$(mktemp)"
+    trap 'rm -f "$cert_pub" "$key_pub"' RETURN
+    openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER >"$cert_pub"
+    openssl pkey -in "$key" -pubout -outform DER >"$key_pub"
+    cmp -s "$cert_pub" "$key_pub" || clvps_die "Certificate and private key do not match."
+    rm -f "$cert_pub" "$key_pub"
+    trap - RETURN
+
+    config="/usr/local/etc/xray/config.json"
+    [[ -s "$config" ]] || clvps_die "Xray config not found. Run Xray setup first."
+    install -d -m 0700 "$backup_dir"
+    backup="${backup_dir}/xray-before-trojan-$(date +%Y%m%d-%H%M%S).json"
+    cp -a "$config" "$backup"
+    chmod 0600 "$backup"
+
+    if ! python3 /usr/local/lib/clvps/clvpsctl.py trojan-add "$domain" "$cert" "$key"; then
+        cp -a "$backup" "$config"
+        clvps_die "Trojan configuration failed; previous Xray config restored."
+    fi
+
+    if ! xray run -test -c "$config" || ! systemctl restart xray || ! systemctl is-active --quiet xray; then
+        cp -a "$backup" "$config"
+        if xray run -test -c "$config"; then
+            systemctl restart xray || true
+        fi
+        journalctl -u xray -n 50 --no-pager || true
+        clvps_die "Trojan activation failed; previous Xray config restored."
+    fi
+
+    clvps_info "Trojan is active on TCP 8443 for ${domain}."
+    clvps_info "Ensure TCP 8443 is allowed in the VPS firewall and provider firewall."
 }
+
+case "${1:-}" in
+    setup) xray_setup ;;
+    trojan) shift; trojan_setup "$@" ;;
+    *) echo "Usage: $0 setup | trojan DOMAIN [CERT_FILE] [KEY_FILE]"; exit 2 ;;
+esac
