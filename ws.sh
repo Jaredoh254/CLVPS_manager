@@ -10,6 +10,11 @@ ws_setup() {
     echo "Install and start Dropbear 2019.78 first (menu option 8)."
     return 1
   fi
+  if command -v ss >/dev/null 2>&1 && ss -H -ltn "sport = :$port" | grep -q .; then
+    echo "TCP port $port is already occupied. Stop or reconfigure its current listener first."
+    echo "The WebSocket bridge cannot independently share port 80 with Nginx or another HTTP server."
+    return 1
+  fi
   cat >/etc/systemd/system/clvps-ws.service <<EOF
 [Unit]
 Description=PLAN B NET SSH WebSocket bridge to Dropbear 2019.78
