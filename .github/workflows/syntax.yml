@@ -100,7 +100,7 @@ jobs:
         run: |
           test "$(ps -p 1 -o comm= | tr -d ' ')" = "systemd"
           PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-          cat >/run/systemd/system/clvps-ws-ci.service <<EOF
+          sudo tee /run/systemd/system/clvps-ws-ci.service >/dev/null <<EOF
           [Unit]
           Description=CLVPS WebSocket CI recovery test
           After=network.target
@@ -112,26 +112,31 @@ jobs:
           [Install]
           WantedBy=multi-user.target
           EOF
-          cleanup() { systemctl stop clvps-ws-ci.service || true; rm -f /run/systemd/system/clvps-ws-ci.service; systemctl daemon-reload; }
+          cleanup() {
+            sudo systemctl stop clvps-ws-ci.service || true
+            sudo rm -f /run/systemd/system/clvps-ws-ci.service
+            sudo systemctl daemon-reload || true
+          }
           trap cleanup EXIT
-          systemctl daemon-reload
-          systemctl start clvps-ws-ci.service
+          sudo systemctl daemon-reload
+          sudo systemctl start clvps-ws-ci.service
           for attempt in $(seq 1 50); do
-            systemctl is-active --quiet clvps-ws-ci.service && break
+            sudo systemctl is-active --quiet clvps-ws-ci.service && break
             sleep 0.1
           done
-          systemctl is-active --quiet clvps-ws-ci.service
-          OLD_PID="$(systemctl show -p MainPID --value clvps-ws-ci.service)"
+          sudo systemctl is-active --quiet clvps-ws-ci.service
+          OLD_PID="$(sudo systemctl show -p MainPID --value clvps-ws-ci.service)"
           test "$OLD_PID" -gt 1
-          systemctl kill --kill-whom=main --signal=SIGKILL clvps-ws-ci.service
+          sudo systemctl kill --kill-whom=main --signal=SIGKILL clvps-ws-ci.service
+          NEW_PID=0
           for attempt in $(seq 1 50); do
-            NEW_PID="$(systemctl show -p MainPID --value clvps-ws-ci.service)"
-            if systemctl is-active --quiet clvps-ws-ci.service && test "$NEW_PID" -gt 1 && test "$NEW_PID" != "$OLD_PID"; then break; fi
+            NEW_PID="$(sudo systemctl show -p MainPID --value clvps-ws-ci.service)"
+            if sudo systemctl is-active --quiet clvps-ws-ci.service && test "$NEW_PID" -gt 1 && test "$NEW_PID" != "$OLD_PID"; then break; fi
             sleep 0.2
           done
           test "$NEW_PID" -gt 1
           test "$NEW_PID" != "$OLD_PID"
-          systemctl is-active --quiet clvps-ws-ci.service
+          sudo systemctl is-active --quiet clvps-ws-ci.service
           echo "systemd successfully restarted the WebSocket bridge after forced process termination."
   installer-smoke:
     runs-on: ubuntu-24.04
