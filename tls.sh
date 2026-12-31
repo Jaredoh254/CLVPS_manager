@@ -50,6 +50,9 @@ ssh_tls_setup() {
     had_policy=1
   fi
   restore_policy_rc() {
+    # Disable the RETURN trap before this function returns; otherwise Bash
+    # would invoke the trap recursively when the cleanup function itself exits.
+    trap - RETURN
     if (( had_policy )); then
       rm -f "$policy_rc"
       cp -a "$saved_policy" "$policy_rc"
