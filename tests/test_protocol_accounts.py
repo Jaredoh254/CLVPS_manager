@@ -1,0 +1,69 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("clvpsctl", ROOT / "clvpsctl.py")
+ctl = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ctl)
+
+
+class ProtocolAccountLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        base = Path(self.temp.name)
+        ctl.CFG = base / "xray" / "config.json"
+        ctl.CFG.parent.mkdir(parents=True)
+        ctl.PROTOCOL_DB = base / "protocol-users.json"
+        ctl.CFG.write_text(json.dumps({
+            "inbounds": [
+                {"tag": "clvps-vless-reality", "protocol": "vless", "settings": {"clients": []}},
+                {"tag": "clvps-vmess-ws", "protocol": "vmess", "settings": {"clients": []}},
+                {"tag": "clvps-trojan", "protocol": "trojan", "settings": {"clients": []}}
+            ]
+        }))
+        self.commit = patch.object(
+            ctl, "commit_xray_config",
+            side_effect=lambda config, label: ctl.CFG.write_text(json.dumps(config))
+        )
+        self.commit.start()
+        self.addCleanup(self.commit.stop)
+        self.addCleanup(self.temp.cleanup)
+
+    def read_config(self):
+        return json.loads(ctl.CFG.read_text())
+
+    def test_expired_account_is_disabled_but_can_be_renewed(self):
+        ctl.protocol_account("create", "vless", "alice", "1")
+        db = ctl.load_protocol_db()
+        db["vless:alice"]["expires"] = "2000-01-01"
+        ctl.save_protocol_db(db)
+
+        ctl.expire_protocol_accounts()
+
+        db = ctl.load_protocol_db()
+        self.assertIn("vless:alice", db)
+        self.assertTrue(db["vless:alice"]["disabled"])
+        clients = self.read_config()["inbounds"][0]["settings"]["clients"]
+        self.assertEqual(clients, [])
+
+        ctl.protocol_account("renew", "vless", "alice", "30")
+
+        db = ctl.load_protocol_db()
+        self.assertNotIn("disabled", db["vless:alice"])
+        clients = self.read_config()["inbounds"][0]["settings"]["clients"]
+        self.assertEqual(clients[0]["email"], "alice")
+
+    def test_create_records_client_credentials_for_future_renewal(self):
+        for protocol in ("vmess", "trojan"):
+            ctl.protocol_account("create", protocol, "customer" + protocol, "30")
+            record = ctl.load_protocol_db()[protocol + ":customer" + protocol]
+            self.assertEqual(record["client"]["email"], "customer" + protocol)
+            self.assertIn("id" if protocol == "vmess" else "password", record["client"])
+
+
+if __name__ == "__main__":
+    unittest.main()
