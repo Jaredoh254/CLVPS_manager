@@ -53,7 +53,7 @@ class Shared443RuntimeTests(unittest.TestCase):
                     except socket.timeout:
                         continue
                     with conn:
-                        conn.sendall(b"SSH-2.0-CLVPS-Shared443-CI\\r\\n")
+                        conn.sendall(b"SSH-2.0-CLVPS-Shared443-CI\\r\n")
 
         ssh_thread = threading.Thread(target=ssh_server, daemon=True)
         ssh_thread.start()
@@ -71,10 +71,10 @@ class Shared443RuntimeTests(unittest.TestCase):
                 ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 stunnel_cfg = root / "stunnel.conf"
                 stunnel_cfg.write_text(
-                    "foreground = yes\\nclient = no\\n[ssh-dropbear]\\n"
-                    f"accept = 127.0.0.1:{stunnel_port}\\n"
-                    f"connect = 127.0.0.1:{ssh_backend}\\n"
-                    f"cert = {cert}\\nkey = {key}\\n"
+                    "foreground = yes\nclient = no\n[ssh-dropbear]\n"
+                    f"accept = 127.0.0.1:{stunnel_port}\n"
+                    f"connect = 127.0.0.1:{ssh_backend}\n"
+                    f"cert = {cert}\nkey = {key}\n"
                 )
                 stunnel_proc = subprocess.Popen(
                     ["stunnel4", str(stunnel_cfg)],
