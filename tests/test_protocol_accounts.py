@@ -87,6 +87,35 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
 
         self.assertNotIn("trojan:former", ctl.load_protocol_db())
 
+    def test_xray_init_preserves_untagged_protocol_inbounds_and_starts_empty(self):
+        ctl.META = ctl.CFG.parent / "xray-admin.json"
+        ctl.CFG.write_text(json.dumps({
+            "inbounds": [
+                {"tag": "third-party-vless", "protocol": "vless", "port": 443,
+                 "settings": {"clients": [{"id": "existing"}]}},
+                {"tag": "third-party-trojan", "protocol": "trojan", "port": 9443,
+                 "settings": {"clients": [{"password": "keep-me"}]}}
+            ],
+            "outbounds": [{"protocol": "freedom", "tag": "direct"}]
+        }))
+        import base64
+        key = base64.urlsafe_b64encode(b"x" * 32).decode().rstrip("=")
+        with patch.object(ctl, "run", return_value=f"PrivateKey: {key}\\nPassword: {key}"), \
+             patch.object(ctl.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stdout": ""})()), \
+             patch.object(ctl, "backup_file", return_value=None):
+            ctl.xray_init()
+
+        cfg = self.read_config()
+        self.assertTrue(any(i.get("tag") == "third-party-vless" for i in cfg["inbounds"]))
+        self.assertTrue(any(i.get("tag") == "third-party-trojan" for i in cfg["inbounds"]))
+        managed = [i for i in cfg["inbounds"] if i.get("tag") in ctl.MANAGED_INBOUNDS.values()]
+        self.assertEqual(
+            next(i for i in cfg["inbounds"] if i.get("tag") == "clvps-vless-reality")["settings"]["clients"], []
+        )
+        self.assertEqual(
+            next(i for i in cfg["inbounds"] if i.get("tag") == "clvps-vmess-ws")["settings"]["clients"], []
+        )
+
     def test_create_records_client_credentials_for_future_renewal(self):
         for protocol in ("vmess", "trojan"):
             ctl.protocol_account("create", protocol, "customer" + protocol, "30")
