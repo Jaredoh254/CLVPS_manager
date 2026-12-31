@@ -191,6 +191,7 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
 
     def test_xray_init_managed_inbound_transport_and_bind_contract(self):
         ctl.META = ctl.CFG.parent / "xray-admin.json"
+        ctl.CFG.write_text(json.dumps({"inbounds": [], "outbounds": [{"protocol": "freedom", "tag": "direct"}]}))
         import base64
         key = base64.urlsafe_b64encode(b"x" * 32).decode().rstrip("=")
         with (
