@@ -90,7 +90,7 @@ def xray_init():
         item.get("tag"): item for item in inbounds
         if isinstance(item, dict) and item.get("tag") in managed_tags
     }
-    for port in (443, 8081):
+    for port in (443, 1443, 8081):
         if any(
             isinstance(item, dict) and item.get("tag") not in managed_tags
             and item.get("port") == port
@@ -151,8 +151,8 @@ def xray_init():
 
     reality_inbound = {
       "tag": "clvps-vless-reality",
-      "listen": "0.0.0.0",
-      "port": 443,
+      "listen": "127.0.0.1",
+      "port": 1443,
       "protocol": "vless",
       "settings": {"clients": vless_clients, "decryption": "none"},
       "streamSettings": {
@@ -243,7 +243,7 @@ def xray_init():
             meta_tmp.unlink()
 
     print("Xray configuration validated and installed.")
-    print("VLESS REALITY + Vision: TCP 443.")
+    print("VLESS REALITY + Vision: internal TCP 127.0.0.1:1443; public TCP 443 is handled by the CLVPS TLS router.")
     print("VMess WebSocket: public TCP 8081, path /planb-ws.")
     print("Existing unrelated inbounds/outbounds and managed customer clients were preserved.")
     print("Existing config and metadata backups are in /var/backups/clvps/ (when prior files existed).")
@@ -483,7 +483,7 @@ def client_info(server):
         protocol = inbound.get("protocol", "").lower()
         stream = inbound.get("streamSettings", {})
         listen = inbound.get("listen", "0.0.0.0")
-        port = inbound.get("port")
+        port = 443 if inbound.get("tag") == "clvps-vless-reality" else inbound.get("port")
         settings = inbound.get("settings", {})
 
         if protocol == "vless" and stream.get("security") == "reality":
