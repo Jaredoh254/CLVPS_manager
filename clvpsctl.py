@@ -658,33 +658,51 @@ def protocol_account(action, protocol, username, days=None):
 def expire_protocol_accounts():
     today = __import__("datetime").date.today().isoformat()
     db = load_protocol_db()
-    expired = {key for key, record in db.items()
-               if isinstance(record, dict) and record.get("expires", "9999-12-31") < today
-               and not record.get("disabled", False)}
+    expired = {
+        key for key, record in db.items()
+        if isinstance(record, dict)
+        and isinstance(record.get("expires"), str)
+        and record["expires"] < today
+        and not record.get("disabled", False)
+    }
     if not expired:
         print("No newly expired protocol accounts.")
         return
+
     cfg = json.loads(CFG.read_text(encoding="utf-8"))
     changed = False
     for protocol, (tag, _) in MANAGED_INBOUNDS.items():
-        inbound = next((item for item in cfg.get("inbounds", [])
-                        if isinstance(item, dict) and item.get("tag") == tag), None)
-        if not inbound:
+        inbound = next(
+            (item for item in cfg.get("inbounds", [])
+             if isinstance(item, dict) and item.get("tag") == tag),
+            None
+        )
+        if inbound is None:
             continue
-        clients = inbound.get("settings", {}).get("clients", [])
+        settings = inbound.setdefault("settings", {})
+        clients = settings.get("clients", [])
+        if not isinstance(clients, list):
+            raise SystemExit(f"Managed {protocol.upper()} client list is invalid; no expiry changes saved.")
+
         kept = []
         for client in clients:
             key = f"{protocol}:{client.get('email', '')}" if isinstance(client, dict) else ""
             if key in expired:
                 db[key]["client"] = client
-                db[key]["disabled"] = True
                 changed = True
             else:
                 kept.append(client)
-        inbound.setdefault("settings", {})["clients"] = kept
+        if len(kept) != len(clients):
+            settings["clients"] = kept
+
+    # Mark every expired record, even if its client was already absent from Xray.
+    # This prevents the timer from repeatedly processing an orphaned database entry.
+    for key in expired:
+        db[key]["disabled"] = True
+
     if changed:
         commit_xray_config(cfg, "xray-before-expiry-cleanup")
-        save_protocol_db(db)
+    save_protocol_db(db)
     print(f"Disabled {len(expired)} expired protocol account(s); records retained for renewal.")
 
 def main(argv=None):
