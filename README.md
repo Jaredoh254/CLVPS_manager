@@ -8,11 +8,12 @@ It is intended to provide a terminal-based manager branded **PLAN B NET**.
 | Service | Intended port | Notes |
 |---|---:|---|
 | OpenSSH | 22 | Existing system SSH service |
-| SSH over WebSocket | 8080 | Custom WebSocket-to-SSH service; interoperability still requires runtime testing |
-| Dropbear | 2222 | Dropbear 2019.78 built from source |
-| VLESS REALITY + Vision | 443 | IP-based primary Xray protocol |
+| SSH over WebSocket | 80 | WebSocket bridge forwards to Dropbear 2019.78 on localhost port 2222; runtime interoperability testing remains pending |
+| Dropbear backend | 127.0.0.1:2222 | Dropbear 2019.78; localhost-only backend for WebSocket and planned Stunnel proxying |
+| VLESS REALITY + Vision | 443 | Intended primary Xray protocol; sharing TCP 443 with planned Stunnel requires a tested SNI/TLS routing layer |
 | VMess over WebSocket | 8081 | Path `/planb-ws`; this listener does not itself provide TLS |
-| Trojan | 8443 | Optional; requires a valid domain certificate and matching private key |
+| Trojan TLS | 8443 | Optional; requires a valid domain certificate and matching private key |
+| SSH over TLS (Stunnel) | 443 planned | Intended to forward TLS to Dropbear; cannot be enabled alongside VLESS REALITY on the same socket until TLS/SNI multiplexing is implemented and tested |
 
 Open the relevant TCP ports in both the VPS firewall and provider firewall. Do not expose optional ports unless the related service is configured.
 
@@ -47,7 +48,9 @@ Default server branding and login banner: **PLAN B NET** — **IS THE DEVELOPER*
 
 ## Important limitations to resolve before production
 
-- Runtime-test Dropbear 2019.78 compilation, service startup, and authentication.
+- Runtime-test Dropbear 2019.78 compilation, localhost-only service startup, PAM authentication, and account expiry.
+- Verify the SSH WebSocket bridge on TCP 80 authenticates through Dropbear 2019.78 rather than OpenSSH.
+- Implement and test Stunnel-to-Dropbear TLS and a compatible SNI/TLS multiplexer before sharing TCP 443 with VLESS REALITY.
 - Test SSH WebSocket handshakes, frame handling, and common client compatibility.
 - Customer connection policy: accounts start with UNLIMITED simultaneous connections per customer; no per-customer cap is applied by the manager. This is separate from server-wide resource or service safeguards. Configurable per-customer limits may be added later. Verify account expiry end-to-end.
 - Verify Xray protocol configuration against the installed Xray release.
