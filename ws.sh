@@ -11,9 +11,15 @@ ws_setup() {
     return 1
   fi
   if command -v ss >/dev/null 2>&1 && ss -H -ltn "sport = :$port" | grep -q .; then
-    echo "TCP port $port is already occupied. Stop or reconfigure its current listener first."
-    echo "The WebSocket bridge cannot independently share port 80 with Nginx or another HTTP server."
-    return 1
+    # Permit re-running this menu item when the existing CLVPS bridge already
+    # owns the requested port. Do not mistake our own listener for a conflict.
+    local current_exec
+    current_exec="$(systemctl show -p ExecStart --value clvps-ws 2>/dev/null || true)"
+    if ! systemctl is-active --quiet clvps-ws || [[ "$current_exec" != *"ws-server $port 2222"* ]]; then
+      echo "TCP port $port is already occupied by another listener."
+      echo "Stop or reconfigure Nginx or the other service before assigning this port to SSH WebSocket."
+      return 1
+    fi
   fi
   cat >/etc/systemd/system/clvps-ws.service <<EOF
 [Unit]
