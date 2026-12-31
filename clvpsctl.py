@@ -257,11 +257,13 @@ def trojan_add(domain, cert, key):
         raise SystemExit("Cannot read current Xray config: " + str(exc))
     if any(i.get("tag") == "clvps-trojan" for i in cfg.get("inbounds", []) if isinstance(i, dict)):
         raise SystemExit("CLVPS Trojan inbound already exists; refusing to create a duplicate.")
-    password = secrets.token_urlsafe(24)
+    # Start with no unmanaged/default credential. All Trojan credentials must
+    # be created through the protocol account manager so expiry, renewal and
+    # deletion operate on every usable account.
     cfg.setdefault("inbounds", []).append({
       "tag": "clvps-trojan",
       "listen": "0.0.0.0", "port": 8443, "protocol": "trojan",
-      "settings": {"clients": [{"password": password}]},
+      "settings": {"clients": []},
       "streamSettings": {
         "network": "raw", "security": "tls",
         "tlsSettings": {
