@@ -2,15 +2,22 @@
 source /usr/local/lib/clvps/core.sh
 ws_setup() {
   clvps_root || return
-  read -r -p "SSH WebSocket listen port [80]: " port; port=${port:-80}
-  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || { echo "Invalid port."; return; }
+  local port=80 answer
+  read -r -p "SSH WebSocket listen port [80]: " answer
+  port=${answer:-80}
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || { echo "Invalid port."; return 1; }
+  if ! systemctl is-active --quiet clvps-dropbear.service; then
+    echo "Install and start Dropbear 2019.78 first (menu option 8)."
+    return 1
+  fi
   cat >/etc/systemd/system/clvps-ws.service <<EOF
 [Unit]
-Description=PLAN B NET SSH WebSocket bridge
-After=network.target
+Description=PLAN B NET SSH WebSocket bridge to Dropbear 2019.78
+After=network.target clvps-dropbear.service
+Requires=clvps-dropbear.service
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py ws-server $port
+ExecStart=/usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py ws-server $port 2222
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
@@ -24,6 +31,7 @@ EOF
   systemctl daemon-reload
   systemctl enable --now clvps-ws
   systemctl --no-pager --full status clvps-ws || true
-  echo "WebSocket bridge installed on TCP $port; OpenSSH still enforces SSH password/key authentication on port 22."
-  echo "The bridge applies handshake validation, frame-size limits and a concurrent-session limit."
+  echo "WebSocket listens on TCP $port and forwards SSH to Dropbear 2019.78 at 127.0.0.1:2222."
+  echo "Dropbear handles SSH authentication and account-expiry checks."
+  echo "The bridge applies WebSocket validation, frame-size limits and a service-wide concurrency safeguard."
 }
