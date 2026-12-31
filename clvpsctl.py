@@ -110,7 +110,7 @@ def xray_init():
       "port": 443,
       "protocol": "vless",
       "settings": {
-        "clients": [{"id": uid, "email": "admin@planbnet", "flow": "xtls-rprx-vision"}],
+        "clients": [],
         "decryption": "none"
       },
       "streamSettings": {
@@ -133,7 +133,7 @@ def xray_init():
       "port": 8081,
       "protocol": "vmess",
       "settings": {
-        "clients": [{"id": vmess_uid, "alterId": 0, "email": "admin@planbnet"}],
+        "clients": [],
         "disableInsecureEncryption": True
       },
       "streamSettings": {
