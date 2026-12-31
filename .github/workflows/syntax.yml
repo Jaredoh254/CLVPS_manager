@@ -65,7 +65,7 @@ jobs:
           sudo useradd --create-home --shell /bin/bash clvps-ci-user
           echo 'clvps-ci-user:Clvps-CI-Only-Password-927!' | sudo chpasswd
           sudo install -d -m 0755 /etc/dropbear
-          sudo ./dropbear-2019.78/dropbearkey -t ed25519 -f /tmp/clvps-ci-hostkey
+          sudo ./dropbear-2019.78/dropbearkey -t rsa -s 3072 -f /tmp/clvps-ci-hostkey
           printf '%s\\n' '@include common-auth' '@include common-account' '@include common-session' | sudo tee /etc/pam.d/dropbear >/dev/null
           sudo ./dropbear-2019.78/dropbear -F -E -p 127.0.0.1:22222 -r /tmp/clvps-ci-hostkey &
           DROPBEAR_PID=$!
