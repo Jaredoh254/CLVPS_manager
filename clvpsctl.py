@@ -68,17 +68,6 @@ def backup_file(path, label):
 
 def xray_init():
     CFG.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        output = run("xray", "x25519")
-        private, public = parse_x25519_output(output)
-    except Exception as exc:
-        raise SystemExit("Could not generate/parse Xray REALITY keys: " + str(exc))
-
-    uid = str(uuid.uuid4())
-    short = secrets.token_hex(8)
-    vmess_uid = str(uuid.uuid4())
-
-    # Preserve unrelated settings and services already present in Xray.
     if CFG.exists():
         try:
             cfg = json.loads(CFG.read_text(encoding="utf-8"))
@@ -96,23 +85,76 @@ def xray_init():
     if not isinstance(inbounds, list):
         raise SystemExit("Existing Xray inbounds is not a list; config left unchanged.")
 
-    # Replace only inbounds carrying our explicit management tags.
-    # Similar-looking third-party VLESS/VMess listeners must remain untouched.
     managed_tags = {"clvps-vless-reality", "clvps-vmess-ws"}
-    kept = [
-        inbound for inbound in inbounds
-        if not (isinstance(inbound, dict) and inbound.get("tag") in managed_tags)
-    ]
+    existing = {
+        item.get("tag"): item for item in inbounds
+        if isinstance(item, dict) and item.get("tag") in managed_tags
+    }
+    for port in (443, 8081):
+        if any(
+            isinstance(item, dict) and item.get("tag") not in managed_tags
+            and item.get("port") == port
+            for item in inbounds
+        ):
+            raise SystemExit(
+                f"TCP port {port} is already assigned to an unrelated Xray inbound; "
+                "existing configuration was not changed."
+            )
+
+    old_meta = {}
+    if META.exists():
+        try:
+            old_meta = json.loads(META.read_text(encoding="utf-8"))
+            if not isinstance(old_meta, dict):
+                raise ValueError("metadata is not an object")
+        except Exception as exc:
+            raise SystemExit("Existing Xray metadata is unreadable; no files changed: " + str(exc))
+
+    old_reality = existing.get("clvps-vless-reality")
+    if old_reality:
+        old_stream = old_reality.get("streamSettings", {})
+        old_reality_settings = old_stream.get("realitySettings", {})
+        private = old_reality_settings.get("privateKey")
+        short_ids = old_reality_settings.get("shortIds") or []
+        public = old_meta.get("reality_public")
+        if not private or not public or not short_ids:
+            raise SystemExit(
+                "Existing managed REALITY settings are incomplete. Refusing to rotate keys "
+                "or overwrite customer access; repair metadata first."
+            )
+        try:
+            parse_x25519_output(f"Private key: {private}\\nPublic key: {public}")
+        except ValueError as exc:
+            raise SystemExit("Existing REALITY key metadata is invalid: " + str(exc))
+        short = short_ids[0]
+    else:
+        try:
+            output = run("xray", "x25519")
+            private, public = parse_x25519_output(output)
+        except Exception as exc:
+            raise SystemExit("Could not generate/parse Xray REALITY keys: " + str(exc))
+        short = secrets.token_hex(8)
+
+    uid = old_meta.get("vless_uuid") or str(uuid.uuid4())
+    vmess_uid = old_meta.get("vmess_uuid") or str(uuid.uuid4())
+    vless_clients = []
+    vmess_clients = []
+    if old_reality:
+        vless_clients = old_reality.get("settings", {}).get("clients", [])
+        if not isinstance(vless_clients, list):
+            raise SystemExit("Existing managed VLESS clients are invalid; config left unchanged.")
+    old_vmess = existing.get("clvps-vmess-ws")
+    if old_vmess:
+        vmess_clients = old_vmess.get("settings", {}).get("clients", [])
+        if not isinstance(vmess_clients, list):
+            raise SystemExit("Existing managed VMess clients are invalid; config left unchanged.")
 
     reality_inbound = {
       "tag": "clvps-vless-reality",
       "listen": "0.0.0.0",
       "port": 443,
       "protocol": "vless",
-      "settings": {
-        "clients": [],
-        "decryption": "none"
-      },
+      "settings": {"clients": vless_clients, "decryption": "none"},
       "streamSettings": {
         "network": "raw",
         "security": "reality",
@@ -125,15 +167,13 @@ def xray_init():
         }
       }
     }
-
-    # Public VMess WS listener uses 8081; SSH WebSocket defaults to 8080.
     vmess_inbound = {
       "tag": "clvps-vmess-ws",
       "listen": "0.0.0.0",
       "port": 8081,
       "protocol": "vmess",
       "settings": {
-        "clients": [],
+        "clients": vmess_clients,
         "disableInsecureEncryption": True
       },
       "streamSettings": {
@@ -142,6 +182,10 @@ def xray_init():
         "wsSettings": {"path": "/planb-ws"}
       }
     }
+    kept = [
+        item for item in inbounds
+        if not (isinstance(item, dict) and item.get("tag") in managed_tags)
+    ]
     cfg["inbounds"] = kept + [reality_inbound, vmess_inbound]
     cfg.setdefault("outbounds", [
         {"protocol": "freedom", "tag": "direct"},
@@ -149,14 +193,6 @@ def xray_init():
     ])
 
     META.parent.mkdir(parents=True, exist_ok=True)
-    old_meta = {}
-    if META.exists():
-        try:
-            old_meta = json.loads(META.read_text(encoding="utf-8"))
-            if not isinstance(old_meta, dict):
-                old_meta = {}
-        except Exception as exc:
-            raise SystemExit("Existing Xray metadata is unreadable; no files changed: " + str(exc))
     meta = dict(old_meta)
     meta.update({
       "vless_uuid": uid,
@@ -174,19 +210,17 @@ def xray_init():
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(cfg, handle, indent=2)
-            handle.write("\n")
+            handle.write("\\n")
         os.chmod(candidate, 0o600)
         validation = subprocess.run(
             ["xray", "run", "-test", "-c", candidate],
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
         )
         if validation.returncode != 0:
-            raise SystemExit("Xray rejected the candidate config; existing config was left unchanged:\n" + validation.stdout[-4000:])
+            raise SystemExit("Xray rejected the candidate config; existing config was left unchanged:\\n" + validation.stdout[-4000:])
 
-        meta_tmp.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        meta_tmp.write_text(json.dumps(meta, indent=2) + "\\n", encoding="utf-8")
         os.chmod(meta_tmp, 0o600)
-
-        # Back up both current files before either is replaced.
         cfg_backup = backup_file(CFG, "xray-config")
         meta_backup = backup_file(META, "xray-metadata")
         try:
@@ -202,7 +236,6 @@ def xray_init():
             if meta_backup and meta_backup.exists():
                 shutil.copy2(meta_backup, META)
             raise
-
     finally:
         if candidate and os.path.exists(candidate):
             os.unlink(candidate)
@@ -212,9 +245,8 @@ def xray_init():
     print("Xray configuration validated and installed.")
     print("VLESS REALITY + Vision: TCP 443.")
     print("VMess WebSocket: public TCP 8081, path /planb-ws.")
-    print("Existing unrelated Xray inbounds/outbounds were preserved.")
+    print("Existing unrelated inbounds/outbounds and managed customer clients were preserved.")
     print("Existing config and metadata backups are in /var/backups/clvps/ (when prior files existed).")
-
 
 
 def trojan_add(domain, cert, key):
