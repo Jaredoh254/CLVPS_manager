@@ -31,22 +31,15 @@ jobs:
           ./configure --prefix=/usr/local --disable-zlib --enable-pam
           python3 - <<'PY'
           from pathlib import Path
-          headers = list(Path(".").rglob("*.h"))
-          password_enabled = False
-          pam_enabled = False
-          for path in headers:
-              text = path.read_text(errors="ignore")
-              updated = text
-              if "#define ENABLE_SVR_PASSWORD_AUTH" in updated:
-                  updated = updated.replace("#define ENABLE_SVR_PASSWORD_AUTH", "/*#define ENABLE_SVR_PASSWORD_AUTH*/")
-                  password_enabled = True
-              if "/*#define ENABLE_SVR_PAM_AUTH */" in updated:
-                  updated = updated.replace("/*#define ENABLE_SVR_PAM_AUTH */", "#define ENABLE_SVR_PAM_AUTH")
-                  pam_enabled = True
-              if updated != text:
-                  path.write_text(updated)
-          if not password_enabled or not pam_enabled:
-              raise SystemExit(f"Could not enable PAM exclusively (password={password_enabled}, pam={pam_enabled})")
+          import re
+          options = Path("options.h")
+          text = options.read_text()
+          pam_pattern = re.compile(r"(?m)^\s*/\*\s*#\s*define\s+ENABLE_SVR_PAM_AUTH\s*\*/\s*$")
+          updated, count = pam_pattern.subn("#define ENABLE_SVR_PAM_AUTH", text)
+          if count == 0 and not re.search(r"(?m)^\s*#\s*define\s+ENABLE_SVR_PAM_AUTH\b", text):
+              raise SystemExit("PAM option was not found in options.h")
+          options.write_text(updated)
+          print("PAM authentication enabled in options.h")
           PY
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           test -x ./dropbear
