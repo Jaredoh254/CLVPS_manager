@@ -21,11 +21,11 @@ protocol_accounts_menu() {
     echo "0) Back"
     read -r -p "Select: " action
     case "$action" in
-      1) protocol=vless; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
-      2) protocol=vmess; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
-      3) protocol=trojan; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
+      1) protocol=vless; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
+      2) protocol=vmess; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
+      3) protocol=trojan; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
       4) read -r -p "Protocol (vless/vmess/trojan): " protocol; read -r -p "Username: " username; python3 /usr/local/lib/clvps/clvpsctl.py account delete "$protocol" "$username" ;;
-      5) read -r -p "Protocol (vless/vmess/trojan): " protocol; read -r -p "Username: " username; read -r -p "Add days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account renew "$protocol" "$username" "$days" ;;
+      5) read -r -p "Protocol (vless/vmess/trojan): " protocol; read -r -p "Username: " username; read -r -p "Add days [30]: " days; days=${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account renew "$protocol" "$username" "$days" ;;
       6) read -r -p "Protocol (vless/vmess/trojan): " protocol; python3 /usr/local/lib/clvps/clvpsctl.py account list "$protocol" all ;;
       0) return 0 ;;
       *) echo "Invalid selection." ;;
