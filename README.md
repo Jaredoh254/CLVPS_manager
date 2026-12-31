@@ -35,7 +35,7 @@ Use a fresh Ubuntu 24.04 VPS for eventual testing. Do not run old or experimenta
 - `syntax-check.sh` — syntax-only checks.
 - `clvps-client` — client information helper.
 
-`install-phase2.sh` is obsolete and must not be run. Remove it from the repository.
+The obsolete `install-phase2.sh` has been removed. Do not restore or run it.
 
 ## Branding
 
