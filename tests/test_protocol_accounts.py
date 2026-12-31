@@ -193,9 +193,11 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         ctl.META = ctl.CFG.parent / "xray-admin.json"
         import base64
         key = base64.urlsafe_b64encode(b"x" * 32).decode().rstrip("=")
-        with patch.object(ctl, "run", return_value=f"Private key: {key}\\nPublic key: {key}"), \\
-             patch.object(ctl.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stdout": ""})()), \\
-             patch.object(ctl, "backup_file", return_value=None):
+        with (
+            patch.object(ctl, "run", return_value=f"Private key: {key}\nPublic key: {key}"),
+            patch.object(ctl.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stdout": ""})()),
+            patch.object(ctl, "backup_file", return_value=None),
+        ):
             ctl.xray_init()
         cfg = self.read_config()
         vless = next(i for i in cfg["inbounds"] if i.get("tag") == "clvps-vless-reality")
