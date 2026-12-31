@@ -154,6 +154,60 @@ class ProtocolAccountLifecycleTests(unittest.TestCase):
         self.assertEqual(len(self.read_config()["inbounds"][1]["settings"]["clients"]), 1)
 
 
+    def test_create_expire_renew_delete_lifecycle_for_every_protocol(self):
+        for protocol, index in (("vless", 0), ("vmess", 1), ("trojan", 2)):
+            username = "life" + protocol
+            ctl.protocol_account("create", protocol, username, "30")
+            record = ctl.load_protocol_db()[protocol + ":" + username]
+            self.assertEqual(record["client"]["email"], username)
+            secret_field = "password" if protocol == "trojan" else "id"
+            self.assertTrue(record["client"].get(secret_field))
+            inbound = self.read_config()["inbounds"][index]
+            self.assertIn(username, [c["email"] for c in inbound["settings"]["clients"]])
+
+            db = ctl.load_protocol_db()
+            db[protocol + ":" + username]["expires"] = "2000-01-01"
+            ctl.save_protocol_db(db)
+            ctl.expire_protocol_accounts()
+
+            expired = ctl.load_protocol_db()[protocol + ":" + username]
+            self.assertTrue(expired["disabled"])
+            self.assertNotIn(username, [
+                c["email"] for c in self.read_config()["inbounds"][index]["settings"]["clients"]
+            ])
+
+            ctl.protocol_account("renew", protocol, username, "30")
+            renewed = ctl.load_protocol_db()[protocol + ":" + username]
+            self.assertNotIn("disabled", renewed)
+            self.assertIn(username, [
+                c["email"] for c in self.read_config()["inbounds"][index]["settings"]["clients"]
+            ])
+
+            ctl.protocol_account("delete", protocol, username)
+            self.assertNotIn(protocol + ":" + username, ctl.load_protocol_db())
+            self.assertNotIn(username, [
+                c["email"] for c in self.read_config()["inbounds"][index]["settings"]["clients"]
+            ])
+
+    def test_xray_init_managed_inbound_transport_and_bind_contract(self):
+        ctl.META = ctl.CFG.parent / "xray-admin.json"
+        import base64
+        key = base64.urlsafe_b64encode(b"x" * 32).decode().rstrip("=")
+        with patch.object(ctl, "run", return_value=f"Private key: {key}\\nPublic key: {key}"), \\
+             patch.object(ctl.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stdout": ""})()), \\
+             patch.object(ctl, "backup_file", return_value=None):
+            ctl.xray_init()
+        cfg = self.read_config()
+        vless = next(i for i in cfg["inbounds"] if i.get("tag") == "clvps-vless-reality")
+        vmess = next(i for i in cfg["inbounds"] if i.get("tag") == "clvps-vmess-ws")
+        self.assertEqual((vless["listen"], vless["port"]), ("127.0.0.1", 1443))
+        self.assertEqual(vless["protocol"], "vless")
+        self.assertEqual(vless["streamSettings"]["security"], "reality")
+        self.assertEqual(vless["streamSettings"]["realitySettings"]["serverNames"], ["www.microsoft.com"])
+        self.assertEqual((vmess["listen"], vmess["port"]), ("0.0.0.0", 8081))
+        self.assertEqual(vmess["streamSettings"]["network"], "ws")
+        self.assertEqual(vmess["streamSettings"]["wsSettings"]["path"], "/planb-ws")
+
     def test_client_info_generates_links_for_all_managed_protocols(self):
         import base64
         import urllib.parse
