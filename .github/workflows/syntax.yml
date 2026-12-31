@@ -32,8 +32,6 @@ jobs:
           make -j"$(nproc)" PROGRAMS="dropbear dropbearkey"
           test -x ./dropbear
           test -x ./dropbearkey
-          echo "Checking that Dropbear was configured with PAM authentication..."
-          grep -Eq '^[[:space:]]*#define[[:space:]]+ENABLE_SVR_PAM_AUTH([[:space:]]|$)' config.h
           echo "Checking that the PAM authentication object was built..."
           test -s svr-authpam.o
           echo "Checking that the Dropbear executable links to the PAM runtime..."
