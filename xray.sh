@@ -19,15 +19,26 @@ xray_setup() {
         journalctl -u xray -n 50 --no-pager
         clvps_die "Xray did not start."
     }
-    clvps_info "Xray is active: VLESS REALITY TCP 443; VMess WS TCP 8081 path /planb-ws."
-    clvps_info "SSH WebSocket uses TCP 8080. Open the required ports in your firewall."
+    echo "Xray is active: VLESS REALITY TCP 443; VMess WS TCP 8081 path /planb-ws."
+    echo "SSH WebSocket uses TCP 8080. Open the required ports in your firewall."
 }
 
 trojan_setup() {
     clvps_root
-    local domain="${1:-}"
-    local cert="${2:-/etc/letsencrypt/live/${1:-}/fullchain.pem}"
-    local key="${3:-/etc/letsencrypt/live/${1:-}/privkey.pem}"
+    local domain="${1:-}" cert="${2:-}" key="${3:-}"
+    if [[ -z "$domain" ]]; then
+        read -r -p "Domain covered by your certificate: " domain
+    fi
+    cert="${cert:-/etc/letsencrypt/live/${domain}/fullchain.pem}"
+    key="${key:-/etc/letsencrypt/live/${domain}/privkey.pem}"
+    if [[ ! -s "$cert" ]]; then
+        read -r -p "Full-chain certificate path [$cert]: " entered_cert
+        cert="${entered_cert:-$cert}"
+    fi
+    if [[ ! -s "$key" ]]; then
+        read -r -p "Private-key path [$key]: " entered_key
+        key="${entered_key:-$key}"
+    fi
     local backup_dir="/var/backups/clvps"
     local backup config cert_pub key_pub
 
@@ -75,8 +86,8 @@ trojan_setup() {
         clvps_die "Trojan activation failed; previous Xray config restored."
     fi
 
-    clvps_info "Trojan is active on TCP 8443 for ${domain}."
-    clvps_info "Ensure TCP 8443 is allowed in the VPS firewall and provider firewall."
+    echo "Trojan is active on TCP 8443 for ${domain}."
+    echo "Ensure TCP 8443 is allowed in the VPS firewall and provider firewall."
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
