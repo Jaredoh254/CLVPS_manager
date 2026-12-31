@@ -27,9 +27,10 @@ class XrayRuntimeTests(unittest.TestCase):
         for line in (result.stdout + result.stderr).splitlines():
             if ":" in line:
                 key, value = line.split(":", 1)
-                values[key.strip().lower()] = value.strip()
-        cls.private_key = values.get("private key")
-        cls.public_key = values.get("public key")
+                normalized = "".join(ch for ch in key.lower() if ch.isalnum())
+                values[normalized] = value.strip()
+        cls.private_key = values.get("privatekey")
+        cls.public_key = values.get("publickey")
         if not cls.private_key or not cls.public_key:
             raise RuntimeError("Could not parse xray x25519 output: " + result.stdout + result.stderr)
 
