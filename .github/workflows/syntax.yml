@@ -58,3 +58,23 @@ jobs:
           ldd ./dropbear | tee dropbear-ldd.txt
           grep -Eq 'libpam\.so' dropbear-ldd.txt
           echo "Dropbear 2019.78 PAM build verified."
+  installer-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm clean Ubuntu 24.04 systemd runner
+        run: |
+          test "$(. /etc/os-release && echo "$VERSION_ID")" = "24.04"
+          test -d /run/systemd/system
+          systemctl is-system-running --wait || test "$?" -eq 0
+      - name: Run installer on disposable clean runner
+        run: sudo bash ./install.sh
+      - name: Verify installed manager and expiry timer
+        run: |
+          test -x /usr/local/sbin/clvps
+          test -x /usr/local/sbin/clvps-client
+          test -s /usr/local/lib/clvps/clvpsctl.py
+          sudo systemctl is-enabled --quiet clvps-expiry.timer
+          sudo systemctl is-active --quiet clvps-expiry.timer
+          sudo systemctl list-timers --all clvps-expiry.timer --no-pager
+          echo "Clean-runner installer smoke test passed."
