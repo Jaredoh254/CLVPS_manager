@@ -6,6 +6,34 @@ source /usr/local/lib/clvps/ssh_accounts.sh
 source /usr/local/lib/clvps/xray.sh
 source /usr/local/lib/clvps/ws.sh
 source /usr/local/lib/clvps/dropbear.sh
+
+protocol_accounts_menu() {
+  local action protocol username days
+  while true; do
+    echo
+    echo "===== PLAN B NET PROTOCOL ACCOUNTS ====="
+    echo "1) Create VLESS account"
+    echo "2) Create VMess account"
+    echo "3) Create Trojan account"
+    echo "4) Delete protocol account"
+    echo "5) Renew protocol account"
+    echo "6) List protocol accounts"
+    echo "0) Back"
+    read -r -p "Select: " action
+    case "$action" in
+      1) protocol=vless; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
+      2) protocol=vmess; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
+      3) protocol=trojan; read -r -p "Username: " username; read -r -p "Validity days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account create "$protocol" "$username" "$days" ;;
+      4) read -r -p "Protocol (vless/vmess/trojan): " protocol; read -r -p "Username: " username; python3 /usr/local/lib/clvps/clvpsctl.py account delete "$protocol" "$username" ;;
+      5) read -r -p "Protocol (vless/vmess/trojan): " protocol; read -r -p "Username: " username; read -r -p "Add days [30]: " days; days=\${days:-30}; python3 /usr/local/lib/clvps/clvpsctl.py account renew "$protocol" "$username" "$days" ;;
+      6) read -r -p "Protocol (vless/vmess/trojan): " protocol; python3 /usr/local/lib/clvps/clvpsctl.py account list "$protocol" all ;;
+      0) return 0 ;;
+      *) echo "Invalid selection." ;;
+    esac
+    read -r -p "Press Enter to continue..." _
+  done
+}
+
 while true; do
   clear 2>/dev/null || true
   echo "======================================"
@@ -21,6 +49,7 @@ while true; do
   echo "7) Install SSH WebSocket service"
   echo "8) Build/install Dropbear 2019.78 (separate port)"
   echo "9) Server status"
+  echo "10) Manage VLESS / VMess / Trojan accounts"
   echo "0) Exit"
   read -r -p "Select: " choice
   case "$choice" in
@@ -33,6 +62,7 @@ while true; do
     7) ws_setup || echo "SSH WebSocket setup did not complete."; clvps_pause ;;
     8) dropbear_setup || echo "Dropbear setup did not complete."; clvps_pause ;;
     9) clvps_info || echo "Could not read server status."; clvps_pause ;;
+    10) protocol_accounts_menu ;;
     0) exit 0 ;;
     *) echo "Invalid choice."; sleep 1 ;;
   esac
