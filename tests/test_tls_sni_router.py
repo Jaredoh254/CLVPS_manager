@@ -115,7 +115,7 @@ backend vless
                 ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 stunnel_cfg = root / "stunnel.conf"
                 stunnel_cfg.write_text(
-                    "foreground = yes\nclient = no\n"
+                    "foreground = yes\nclient = no\n[ssh-dropbear]\n"
                     f"accept = 127.0.0.1:{stunnel_port}\n"
                     f"connect = 127.0.0.1:{ssh_backend}\n"
                     f"cert = {cert}\nkey = {key}\n"
