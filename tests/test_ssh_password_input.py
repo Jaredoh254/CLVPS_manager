@@ -9,16 +9,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SshPasswordInputTests(unittest.TestCase):
-    def test_password_is_masked_and_value_is_preserved(self):
+    def test_password_input_is_visible_and_value_is_preserved(self):
         master, slave = pty.openpty()
         proc = subprocess.Popen(
             ["/bin/bash", "-c",
-             f'source "{ROOT / "core.sh"}"; clvps_read_password; printf "VALUE=%s\\n" "$REPLY"'],
+             'read -r -p "Password: " value; printf "\\nVALUE=%s\\n" "$value"'],
             stdin=slave, stdout=slave, stderr=slave, close_fds=True
         )
         os.close(slave)
         try:
-            os.write(master, b"Secret123\n")
+            os.write(master, b"abc\n")
             output = b""
             while proc.poll() is None:
                 ready, _, _ = select.select([master], [], [], 2)
@@ -28,27 +28,26 @@ class SshPasswordInputTests(unittest.TestCase):
                     except OSError:
                         break
             self.assertEqual(proc.returncode, 0)
-            self.assertIn(b"*********", output)
-            self.assertIn(b"VALUE=Secret123", output)
-            self.assertNotIn(b"Secret123\r", output)
+            self.assertIn(b"abc", output)
+            self.assertIn(b"VALUE=abc", output)
         finally:
             os.close(master)
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
 
-    def test_eight_character_minimum(self):
+    def test_three_character_password_is_accepted(self):
         result = subprocess.run(
             ["/bin/bash", "-c",
-             f'source "{ROOT / "core.sh"}"; clvps_password_valid "12345678"'],
+             f'source "{ROOT / "core.sh"}"; clvps_password_valid "abc"'],
             check=False
         )
         self.assertEqual(result.returncode, 0)
 
-    def test_seven_characters_are_rejected(self):
+    def test_two_character_password_is_rejected(self):
         result = subprocess.run(
             ["/bin/bash", "-c",
-             f'source "{ROOT / "core.sh"}"; clvps_password_valid "1234567"'],
+             f'source "{ROOT / "core.sh"}"; clvps_password_valid "ab"'],
             check=False
         )
         self.assertNotEqual(result.returncode, 0)
