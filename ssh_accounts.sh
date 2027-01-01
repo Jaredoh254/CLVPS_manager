@@ -25,10 +25,8 @@ ssh_create() {
   read -r -p "Username: " u
   clvps_valid_user "$u" || { echo "Invalid username (3-32 chars; letters/numbers/._-)."; return; }
   id "$u" &>/dev/null && { echo "User already exists."; return; }
-  printf "Password (8 characters minimum): "
-  clvps_read_password
-  p="$REPLY"
-  clvps_password_valid "$p" || { unset p; echo "Use at least 8 characters."; return; }
+  read -r -p "Password (3 characters minimum): " p
+  clvps_password_valid "$p" || { unset p; echo "Use at least 3 characters."; return; }
   read -r -p "Validity in days [30]: " days; days=${days:-30}
   [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( days > 0 && days <= 3650 )) || { unset p; echo "Invalid days."; return; }
 
