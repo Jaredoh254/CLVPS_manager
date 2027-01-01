@@ -8,12 +8,12 @@ CLVPS Manager targets fresh Ubuntu 24.04 LTS VPS instances and provides a termin
 |---|---:|---|
 | OpenSSH | 22 | Existing OpenSSH service is left unchanged |
 | SSH WebSocket | 80 | WebSocket bridge forwards to Dropbear 2019.78 at 127.0.0.1:2222 |
-| SSH TLS (Stunnel) | 443 | HAProxy TCP/SNI router sends the configured SSH hostname to Stunnel at 127.0.0.1:2443 |
+| SSH TLS (Stunnel) | 443 | HAProxy sends any TLS SNI except the reserved VLESS REALITY SNI to Stunnel at 127.0.0.1:2443 |
 | VLESS REALITY + Vision | 443 | HAProxy routes the REALITY SNI to Xray at 127.0.0.1:1443 |
 | VMess WebSocket | 8081 | Path `/planb-ws`; no TLS on this listener |
 | Trojan TLS | 8443 | Optional; requires a valid domain certificate and matching private key |
 
-Port 443 is shared using TCP passthrough and SNI inspection; HAProxy does not terminate TLS. SSH TLS and VLESS REALITY cannot bind the same public socket independently. If port 80 is free, the WebSocket bridge binds directly to it. If Nginx already owns port 80, CLVPS can instead bind the bridge to 127.0.0.1:7080 and generate an Nginx reverse-proxy snippet for the `/clvps-ws` path. The snippet is not inserted into or reloaded with existing site configuration automatically.
+Port 443 is shared using TCP passthrough and SNI inspection; HAProxy does not terminate TLS. The reserved VLESS REALITY SNI is `www.microsoft.com`; every other SNI (including no SNI) is routed to SSH TLS. A client that verifies the server certificate must still use an SNI covered by the installed certificate. SSH TLS and VLESS REALITY cannot bind the same public socket independently. If port 80 is free, the WebSocket bridge binds directly to it. If Nginx already owns port 80, CLVPS can instead bind the bridge to 127.0.0.1:7080 and generate an Nginx reverse-proxy snippet for the `/clvps-ws` path. The snippet is not inserted into or reloaded with existing site configuration automatically.
 
 ## Installation and setup
 
