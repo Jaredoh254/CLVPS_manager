@@ -119,9 +119,16 @@ frontend clvps_public_tls_443
     mode tcp
     tcp-request inspect-delay 5s
     acl vless_reality_sni req.ssl_sni -i www.microsoft.com
-    tcp-request content accept if { req.ssl_hello_type 1 }
+    acl clvps_tls req.ssl_hello_type 1
+    acl clvps_trace_probe req.payload(0,7) -m str "GET /cd"
+    acl clvps_unlock req.payload(0,7) -m str "UNLOCK "
+    tcp-request content accept if clvps_tls or clvps_trace_probe or clvps_unlock
     use_backend clvps_vless_reality_xray if vless_reality_sni
+    use_backend clvps_http_unlock if clvps_trace_probe or clvps_unlock
     default_backend clvps_ssh_tls_stunnel
+backend clvps_http_unlock
+    mode tcp
+    server unlock 127.0.0.1:2444 check
 backend clvps_ssh_tls_stunnel
     mode tcp
     server stunnel 127.0.0.1:2443 check
@@ -139,6 +146,24 @@ Requires=clvps-dropbear.service
 Type=simple
 ExecStart=/usr/bin/stunnel4 /etc/stunnel/clvps.conf
 Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+LimitNOFILE=65535
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/clvps-unlock.service <<'EOF'
+[Unit]
+Description=PLAN B NET HTTP UNLOCK raw SSH tunnel
+After=network.target clvps-dropbear.service
+Requires=clvps-dropbear.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py unlock-server 2444 2222 127.0.0.1
+Restart=always
 RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
@@ -168,11 +193,14 @@ EOF
   systemctl daemon-reload
   systemctl enable --now clvps-stunnel.service
   systemctl is-active --quiet clvps-stunnel.service || { journalctl -u clvps-stunnel.service -n 40 --no-pager; return 1; }
+  systemctl enable --now clvps-unlock.service
+  systemctl is-active --quiet clvps-unlock.service || { journalctl -u clvps-unlock.service -n 40 --no-pager; return 1; }
   systemctl enable --now clvps-haproxy.service
   systemctl is-active --quiet clvps-haproxy.service || { journalctl -u clvps-haproxy.service -n 40 --no-pager; return 1; }
   if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 443/tcp; fi
   echo "SSH TLS is available on public TCP 443 for any SNI (and clients without SNI)."
   echo "Reserved VLESS REALITY SNI www.microsoft.com is routed to Xray 127.0.0.1:1443."
   echo "All other TLS SNI values are routed to Stunnel -> Dropbear 2019.78."
+  echo "Plain HTTP GET /cdn-cgi/trace + UNLOCK upgrades on TCP 443 use the raw SSH tunnel."
   echo "Clients validating certificates must use an SNI covered by the installed certificate."
 }
