@@ -4,7 +4,7 @@ source /usr/local/lib/clvps/core.sh
 
 ws_setup() {
   clvps_root || return 1
-  local port=80 answer bind_host=0.0.0.0 backend_port=2222 nginx_mode=0
+  local port=80 answer bind_host=0.0.0.0 backend_port=2222 listen_port=80 nginx_mode=0
   local nginx_snippet=/etc/nginx/snippets/clvps-ws.conf
   read -r -p "SSH WebSocket public listen port [80]: " answer
   port=${answer:-80}
@@ -25,6 +25,7 @@ ws_setup() {
         nginx_mode=1
         bind_host=127.0.0.1
         backend_port=7080
+        listen_port=$backend_port
         if systemctl is-active --quiet clvps-ws && [[ "$current_exec" == *"ws-server 7080 2222 127.0.0.1"* ]]; then
           :
         elif ss -H -ltn "sport = :$backend_port" | grep -q .; then
@@ -66,7 +67,7 @@ After=network.target clvps-dropbear.service
 Requires=clvps-dropbear.service
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py ws-server $backend_port 2222 $bind_host
+ExecStart=/usr/bin/python3 /usr/local/lib/clvps/clvpsctl.py ws-server $listen_port 2222 $bind_host
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
