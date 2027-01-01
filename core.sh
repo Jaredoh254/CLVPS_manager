@@ -5,7 +5,7 @@ CLVPS_CFG="/etc/clvps/config"
 clvps_root() { [[ $EUID -eq 0 ]] || { echo "Please run clvps as root."; return 1; }; }
 clvps_die() { echo "ERROR: $*" >&2; return 1; }
 clvps_pause() { read -r -p "Press Enter to continue..." _; }
-clvps_valid_user() { [[ "${1:-}" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{2,31}$ ]]; }
+clvps_valid_user() { [[ "${1:-}" =~ ^[a-zA-Z][a-zA-Z0-9_.-]{0,31}$ ]]; }
 clvps_random_hex() { openssl rand -hex "${1:-8}"; }
 clvps_info() {
   echo "===== PLAN B NET / CLVPS ====="
@@ -22,4 +22,4 @@ clvps_info() {
   echo "PLAN B NET IS THE DEVELOPER"
 }
 
-clvps_password_valid() { [[ ${#1} -ge 3 ]]; }
+clvps_password_valid() { [[ -n "${1:-}" ]]; }
