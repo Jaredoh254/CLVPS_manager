@@ -23,15 +23,15 @@ def hello(host):
     return outgoing.read()
 class SharedPortRoutingTests(unittest.TestCase):
     def test_tls_script_has_expected_443_routes(self):
-        for value in ("bind 0.0.0.0:443","acl ssh_tls_sni req.ssl_sni -i $domain",
+        for value in ("bind 0.0.0.0:443",
           "acl vless_reality_sni req.ssl_sni -i www.microsoft.com",
-          "use_backend clvps_ssh_tls_stunnel if ssh_tls_sni",
           "use_backend clvps_vless_reality_xray if vless_reality_sni",
+          "default_backend clvps_ssh_tls_stunnel",
           "server stunnel 127.0.0.1:2443 check","server xray 127.0.0.1:1443 check",
           "accept = 127.0.0.1:2443","connect = 127.0.0.1:2222"):
             self.assertIn(value,TLS_SCRIPT)
     @unittest.skipUnless(subprocess.run(["bash","-lc","command -v haproxy"],stdout=subprocess.DEVNULL).returncode==0,"HAProxy missing")
-    def test_haproxy_routes_ssh_and_reality_sni_and_rejects_unknown(self):
+    def test_haproxy_routes_arbitrary_ssh_sni_and_reality_sni(self):
         a,b,front=free_port(),free_port(),free_port(); stop=threading.Event()
         threads=[threading.Thread(target=backend,args=(a,b"SSH_BACKEND",stop),daemon=True),
                  threading.Thread(target=backend,args=(b,b"VLESS_BACKEND",stop),daemon=True)]
@@ -47,12 +47,10 @@ defaults
 frontend public_tls
     bind 127.0.0.1:{front}
     tcp-request inspect-delay 2s
-    acl ssh_tls_sni req.ssl_sni -i ssh.example.test
     acl vless_reality_sni req.ssl_sni -i www.microsoft.com
-    tcp-request content reject if {{ req.ssl_hello_type 1 }} !ssh_tls_sni !vless_reality_sni
     tcp-request content accept if {{ req.ssl_hello_type 1 }}
-    use_backend ssh_tls if ssh_tls_sni
     use_backend vless if vless_reality_sni
+    default_backend ssh_tls
 backend ssh_tls
     server stunnel 127.0.0.1:{a} check
 backend vless
@@ -78,8 +76,9 @@ backend vless
                         try:return c.recv(64)
                         except (ConnectionResetError,socket.timeout):return b""
                 self.assertEqual(route("ssh.example.test"),b"SSH_BACKEND")
+                self.assertEqual(route("alternate.proxy.example.test"),b"SSH_BACKEND")
                 self.assertEqual(route("www.microsoft.com"),b"VLESS_BACKEND")
-                self.assertEqual(route("unknown.example.test"),b"")
+                self.assertEqual(route("unknown.example.test"),b"SSH_BACKEND")
         finally:
             if proc and proc.poll() is None:
                 proc.terminate()
@@ -145,12 +144,10 @@ defaults
 frontend public_tls
     bind 127.0.0.1:{front}
     tcp-request inspect-delay 3s
-    acl ssh_tls_sni req.ssl_sni -i ssh.example.test
     acl vless_reality_sni req.ssl_sni -i www.microsoft.com
-    tcp-request content reject if {{ req.ssl_hello_type 1 }} !ssh_tls_sni !vless_reality_sni
-    tcp-request content accept if {{ req.ssl_hello_type 1 }}
-    use_backend ssh_tls if ssh_tls_sni
+    tcp-request content accept if { req.ssl_hello_type 1 }
     use_backend vless if vless_reality_sni
+    default_backend ssh_tls
 backend ssh_tls
     server stunnel 127.0.0.1:{stunnel_port}
 backend vless
@@ -179,7 +176,7 @@ backend vless
                 context.check_hostname = False
                 context.verify_mode = ssl.CERT_NONE
                 with socket.create_connection(("127.0.0.1", front), timeout=3) as raw:
-                    with context.wrap_socket(raw, server_hostname="ssh.example.test") as tls:
+                    with context.wrap_socket(raw, server_hostname="alternate.proxy.example.test") as tls:
                         self.assertEqual(tls.recv(64), b"SSH_TLS_OK")
                 with socket.create_connection(("127.0.0.1", front), timeout=3) as raw:
                     raw.settimeout(3)
