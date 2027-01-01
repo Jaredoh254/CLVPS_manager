@@ -27,6 +27,12 @@ The bootstrap installer supports Ubuntu 24.04 only. It installs the manager, hel
 
 Allow the corresponding ports in both UFW (if active) and the VPS provider firewall. Keep OpenSSH port 22 available. When Nginx already owns port 80, add the generated `/etc/nginx/snippets/clvps-ws.conf` include inside the intended `server { }` block, then validate and reload Nginx with `nginx -t && systemctl reload nginx`. CLVPS deliberately does not edit or reload your existing website configuration. WebSocket clients must use path `/clvps-ws` in this mode. Do not run experimental versions on a production VPS.
 
+## Remote proxy compatibility
+
+SSH TLS supports direct connections and connections through user-selected third-party HTTP proxies. CLVPS does not hardcode or allowlist a proxy provider. See [Remote HTTP proxy compatibility](docs/REMOTE-PROXY-COMPATIBILITY.md) for the connection flow and client settings.
+
+For proxy mode, the remote proxy host/port and any provider-required authentication or payload are configured in the client. The SSH destination and TLS SNI remain the CLVPS certificate hostname (for example, `jared.jaredplanb.online:443`). The selected proxy must support HTTP CONNECT to that destination and pass TLS through. Not every proxy hostname is an HTTP CONNECT service, so compatibility depends on the provider's capabilities and policy.
+
 ## Account management
 
 The menu supports SSH account create/delete/renew/list and VLESS, VMess, and Trojan account create/delete/renew/list. Protocol account expiry is processed by a systemd timer every five minutes. Protocol account database writes are serialized and rollback-protected around Xray config activation.
