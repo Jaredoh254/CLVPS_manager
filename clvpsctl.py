@@ -494,6 +494,148 @@ def ws_server(port, ssh_port=2222, bind_host="0.0.0.0"):
 
 
 
+
+def unlock_server(port, ssh_port=2222, bind_host="127.0.0.1"):
+    """Handle the GET trace probe followed by UNLOCK/101 raw SSH upgrade."""
+    import socket
+    import socketserver
+    import threading
+
+    max_clients = threading.BoundedSemaphore(128)
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            client = self.request
+            client.settimeout(300)
+            buffer = bytearray()
+
+            def read_headers():
+                nonlocal buffer
+                while b"\r\n\r\n" not in buffer:
+                    if len(buffer) > 16384:
+                        raise ValueError("HTTP request headers too large")
+                    chunk = client.recv(4096)
+                    if not chunk:
+                        raise ConnectionError("client closed")
+                    buffer.extend(chunk)
+                end = buffer.index(b"\r\n\r\n") + 4
+                raw = bytes(buffer[:end])
+                del buffer[:end]
+                return raw
+
+            try:
+                request = read_headers()
+                first = request.split(b"\r\n", 1)[0].decode("latin-1", "replace").split()
+                if len(first) != 3 or first[0] != "GET" or first[1] != "/cdn-cgi/trace":
+                    client.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                    return
+                headers = {}
+                for line in request.split(b"\r\n")[1:]:
+                    if b":" in line:
+                        name, value = line.split(b":", 1)
+                        headers[name.strip().lower()] = value.strip().decode("latin-1", "replace")
+                host = headers.get(b"host", "localhost")
+                trace = (
+                    f"fl=clvps\nh={host}\nip={self.client_address[0]}\n"
+                    "loc=KE\ntls=off\nsni=off\nwarp=off\n"
+                ).encode()
+                client.sendall(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+                    + f"Content-Length: {len(trace)}\r\n".encode()
+                    + b"Connection: keep-alive\r\n\r\n" + trace
+                )
+
+                request = read_headers()
+                first = request.split(b"\r\n", 1)[0].decode("latin-1", "replace").split()
+                if len(first) != 3 or first[0] != "UNLOCK":
+                    client.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                    return
+                headers = {}
+                for line in request.split(b"\r\n")[1:]:
+                    if b":" in line:
+                        name, value = line.split(b":", 1)
+                        headers[name.strip().lower()] = value.strip().decode("latin-1", "replace").lower()
+                if headers.get(b"upgrade") != "websocket" or "upgrade" not in headers.get(b"connection", ""):
+                    client.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                    return
+
+                try:
+                    upstream = socket.create_connection(("127.0.0.1", ssh_port), timeout=5)
+                except OSError:
+                    client.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                    return
+                with upstream:
+                    upstream.settimeout(300)
+                    client.sendall(
+                        b"HTTP/1.1 101 Switching Protocols\r\n"
+                        b"Connection: upgrade\r\nUpgrade: websocket\r\n\r\n"
+                    )
+                    if buffer:
+                        upstream.sendall(bytes(buffer))
+                        buffer.clear()
+
+                    def client_to_ssh():
+                        try:
+                            while True:
+                                data = client.recv(65536)
+                                if not data:
+                                    break
+                                upstream.sendall(data)
+                        except OSError:
+                            pass
+                        finally:
+                            try:
+                                upstream.shutdown(socket.SHUT_WR)
+                            except OSError:
+                                pass
+
+                    worker = threading.Thread(target=client_to_ssh, daemon=True)
+                    worker.start()
+                    try:
+                        while True:
+                            data = upstream.recv(65536)
+                            if not data:
+                                break
+                            client.sendall(data)
+                    except OSError:
+                        pass
+                    finally:
+                        try:
+                            client.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                        worker.join(timeout=1)
+            except (OSError, ValueError, ConnectionError):
+                return
+
+    class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
+        allow_reuse_address = True
+        daemon_threads = True
+
+        def process_request(self, request, client_address):
+            if not max_clients.acquire(blocking=False):
+                try:
+                    request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                except OSError:
+                    pass
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except Exception:
+                max_clients.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                max_clients.release()
+
+    with Server((bind_host, int(port)), Handler) as server:
+        server.serve_forever()
+
+
 def client_info(server):
     if not server or any(ch.isspace() for ch in server) or "/" in server:
         raise SystemExit("Provide a valid server IP address or hostname.")
@@ -835,7 +977,7 @@ def expire_protocol_accounts():
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
-        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT [SSH_BACKEND_PORT] [BIND_HOST] | client-info SERVER")
+        raise SystemExit("Usage: clvpsctl.py xray-init | trojan-add DOMAIN CERT KEY | ws-server PORT [SSH_BACKEND_PORT] [BIND_HOST] | unlock-server PORT [SSH_BACKEND_PORT] [BIND_HOST] | client-info SERVER")
     command, *args = argv
     lock_fd = None
     if command in ("account", "expire"):
@@ -858,6 +1000,19 @@ def main(argv=None):
             if bind_host not in ("0.0.0.0", "127.0.0.1", "::"):
                 raise SystemExit("WebSocket bind host must be 0.0.0.0, 127.0.0.1, or ::.")
             ws_server(int(args[0]), int(ssh_port), bind_host)
+        elif command in ("ws-server", "unlock-server") and len(args) in (1, 2, 3):
+            if not args[0].isdigit() or not (1 <= int(args[0]) <= 65535):
+                raise SystemExit("Tunnel port must be between 1 and 65535.")
+            ssh_port = args[1] if len(args) >= 2 else "2222"
+            if not ssh_port.isdigit() or not (1 <= int(ssh_port) <= 65535):
+                raise SystemExit("SSH backend port must be between 1 and 65535.")
+            bind_host = args[2] if len(args) == 3 else ("0.0.0.0" if command == "ws-server" else "127.0.0.1")
+            if bind_host not in ("0.0.0.0", "127.0.0.1", "::"):
+                raise SystemExit("Tunnel bind host must be 0.0.0.0, 127.0.0.1, or ::.")
+            if command == "ws-server":
+                ws_server(int(args[0]), int(ssh_port), bind_host)
+            else:
+                unlock_server(int(args[0]), int(ssh_port), bind_host)
         elif command == "client-info" and len(args) == 1:
             client_info(args[0])
         elif command == "account" and len(args) in (3, 4):
