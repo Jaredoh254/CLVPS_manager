@@ -27,6 +27,10 @@ class SharedPortRoutingTests(unittest.TestCase):
           "acl vless_reality_sni req.ssl_sni -i www.microsoft.com",
           "use_backend clvps_vless_reality_xray if vless_reality_sni",
           "default_backend clvps_ssh_tls_stunnel",
+          "acl clvps_trace_probe req.payload(0,7) -m str \"GET /cd\"",
+          "acl clvps_unlock req.payload(0,7) -m str \"UNLOCK \"",
+          "use_backend clvps_http_unlock if clvps_trace_probe or clvps_unlock",
+          "server unlock 127.0.0.1:2444 check",
           "server stunnel 127.0.0.1:2443 check","server xray 127.0.0.1:1443 check",
           "accept = 127.0.0.1:2443","connect = 127.0.0.1:2222"):
             self.assertIn(value,TLS_SCRIPT)

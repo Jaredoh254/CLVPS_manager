@@ -131,7 +131,7 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
         second = self.start_bridge(public_port, backend_port)
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
             response = websocket_handshake(client)
-        self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
+        self.assertIn(b"503", response.split(b"\r\n", 1)[0])
 
     def test_bridge_supports_loopback_bind_for_nginx_proxy(self):
         public_port = free_port()
@@ -144,7 +144,7 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
         wait_listening(public_port, process)
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
             response = websocket_handshake(client)
-        self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
+        self.assertIn(b"503", response.split(b"\r\n", 1)[0])
 
     def test_bridge_fails_to_start_when_port_is_occupied(self):
         public_port = free_port()
@@ -311,6 +311,72 @@ http {{
                 opcode, echoed = read_server_frame(client)
                 self.assertEqual(opcode, 2)
                 self.assertEqual(echoed, payload)
+
+
+class UnlockTunnelIntegrationTests(unittest.TestCase):
+    def test_trace_then_unlock_bridges_raw_ssh_stream(self):
+        public_port, backend_port = free_port(), free_port()
+        ready = threading.Event()
+        received = []
+
+        def echo_backend():
+            with socket.socket() as listener:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                listener.bind(("127.0.0.1", backend_port))
+                listener.listen(1)
+                listener.settimeout(8)
+                ready.set()
+                conn, _ = listener.accept()
+                with conn:
+                    conn.settimeout(5)
+                    received.append(conn.recv(4096))
+                    conn.sendall(b"SSH_RAW_TUNNEL_OK")
+        backend = threading.Thread(target=echo_backend, daemon=True)
+        backend.start()
+        self.assertTrue(ready.wait(2))
+        process = subprocess.Popen(
+            [sys.executable, str(CTL), "unlock-server", str(public_port), str(backend_port), "127.0.0.1"],
+            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.addCleanup(self.stop_process, process)
+        wait_listening(public_port, process)
+
+        with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
+            client.settimeout(3)
+            client.sendall(b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: test.example\r\n\r\n")
+            response = bytearray()
+            while b"\r\n\r\n" not in response:
+                response.extend(client.recv(1))
+            self.assertIn(b"200 OK", response.split(b"\r\n", 1)[0])
+            body_len = int(next(x.split(b":",1)[1] for x in response.split(b"\r\n") if x.lower().startswith(b"content-length:")))
+            body = bytearray()
+            while len(body) < body_len:
+                body.extend(client.recv(body_len-len(body)))
+            self.assertIn(b"loc=KE", body)
+
+            client.sendall(
+                b"UNLOCK /? HTTP/1.1\r\nHost: test.example\r\n"
+                b"Connection: upgrade\r\nUser-Agent: test\r\n"
+                b"Upgrade: websocket\r\n\r\n"
+            )
+            headers = bytearray()
+            while b"\r\n\r\n" not in headers:
+                headers.extend(client.recv(1))
+            self.assertIn(b"101 Switching Protocols", headers.split(b"\r\n",1)[0])
+            client.sendall(b"SSH_CLIENT_BYTES")
+            self.assertEqual(client.recv(64), b"SSH_RAW_TUNNEL_OK")
+        backend.join(timeout=2)
+        self.assertEqual(received, [b"SSH_CLIENT_BYTES"])
+
+    @staticmethod
+    def stop_process(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
 
 
 if __name__ == "__main__":
