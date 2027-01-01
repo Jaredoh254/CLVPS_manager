@@ -23,10 +23,10 @@ ssh_set_db_expiry() {
 ssh_create() {
   clvps_root || return
   read -r -p "Username: " u
-  clvps_valid_user "$u" || { echo "Invalid username (3-32 chars; letters/numbers/._-)."; return; }
+  clvps_valid_user "$u" || { echo "Invalid username (1-32 chars; starts with a letter, then letters/numbers/._-)."; return; }
   id "$u" &>/dev/null && { echo "User already exists."; return; }
-  read -r -p "Password (3 characters minimum): " p
-  clvps_password_valid "$p" || { unset p; echo "Use at least 3 characters."; return; }
+  read -r -p "Password (any non-empty length): " p
+  clvps_password_valid "$p" || { unset p; echo "Password cannot be empty."; return; }
   read -r -p "Validity in days [30]: " days; days=${days:-30}
   [[ "$days" =~ ^[0-9]{1,4}$ ]] && (( days > 0 && days <= 3650 )) || { unset p; echo "Invalid days."; return; }
 
