@@ -118,12 +118,10 @@ frontend clvps_public_tls_443
     bind 0.0.0.0:443
     mode tcp
     tcp-request inspect-delay 5s
-    acl ssh_tls_sni req.ssl_sni -i $domain
     acl vless_reality_sni req.ssl_sni -i www.microsoft.com
-    tcp-request content reject if { req.ssl_hello_type 1 } !ssh_tls_sni !vless_reality_sni
     tcp-request content accept if { req.ssl_hello_type 1 }
-    use_backend clvps_ssh_tls_stunnel if ssh_tls_sni
     use_backend clvps_vless_reality_xray if vless_reality_sni
+    default_backend clvps_ssh_tls_stunnel
 backend clvps_ssh_tls_stunnel
     mode tcp
     server stunnel 127.0.0.1:2443 check
@@ -173,7 +171,8 @@ EOF
   systemctl enable --now clvps-haproxy.service
   systemctl is-active --quiet clvps-haproxy.service || { journalctl -u clvps-haproxy.service -n 40 --no-pager; return 1; }
   if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 443/tcp; fi
-  echo "SSH TLS is available on public TCP 443 for SNI $domain."
-  echo "HAProxy routes that SNI to Stunnel -> Dropbear 2019.78."
-  echo "Other SNI values are routed to VLESS REALITY on Xray 127.0.0.1:1443."
+  echo "SSH TLS is available on public TCP 443 for any SNI (and clients without SNI)."
+  echo "Reserved VLESS REALITY SNI www.microsoft.com is routed to Xray 127.0.0.1:1443."
+  echo "All other TLS SNI values are routed to Stunnel -> Dropbear 2019.78."
+  echo "Clients validating certificates must use an SNI covered by the installed certificate."
 }
