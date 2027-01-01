@@ -22,25 +22,4 @@ clvps_info() {
   echo "PLAN B NET IS THE DEVELOPER"
 }
 
-# Read a password without exposing its characters; display one asterisk per character.
-clvps_read_password() {
-  local char
-  REPLY=''
-  while IFS= read -r -s -n1 char; do
-    [[ -z "$char" ]] && break
-    case "$char" in
-      $'\177'|$'\b')
-        if [[ -n "$REPLY" ]]; then
-          REPLY="\${REPLY%?}"
-          printf '\b \b'
-        fi
-        ;;
-      *)
-        REPLY+="$char"
-        printf '*'
-        ;;
-    esac
-  done
-  printf '\n'
-}
-clvps_password_valid() { [[ \${#1} -ge 8 ]]; }
+clvps_password_valid() { [[ ${#1} -ge 3 ]]; }
