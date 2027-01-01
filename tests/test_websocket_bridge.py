@@ -131,7 +131,7 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
         second = self.start_bridge(public_port, backend_port)
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
             response = websocket_handshake(client)
-        self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
+        self.assertIn(b"503", response.split(b"\r\n", 1)[0])
 
     def test_bridge_supports_loopback_bind_for_nginx_proxy(self):
         public_port = free_port()
@@ -144,7 +144,7 @@ class WebSocketBridgeIntegrationTests(unittest.TestCase):
         wait_listening(public_port, process)
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
             response = websocket_handshake(client)
-        self.assertIn(b"503", response.split(b"\\r\\n", 1)[0])
+        self.assertIn(b"503", response.split(b"\r\n", 1)[0])
 
     def test_bridge_fails_to_start_when_port_is_occupied(self):
         public_port = free_port()
@@ -343,26 +343,26 @@ class UnlockTunnelIntegrationTests(unittest.TestCase):
 
         with socket.create_connection(("127.0.0.1", public_port), timeout=3) as client:
             client.settimeout(3)
-            client.sendall(b"GET /cdn-cgi/trace HTTP/1.1\\r\\nHost: test.example\\r\\n\\r\\n")
+            client.sendall(b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: test.example\r\n\r\n")
             response = bytearray()
-            while b"\\r\\n\\r\\n" not in response:
+            while b"\r\n\r\n" not in response:
                 response.extend(client.recv(1))
-            self.assertIn(b"200 OK", response.split(b"\\r\\n", 1)[0])
-            body_len = int(next(x.split(b":",1)[1] for x in response.split(b"\\r\\n") if x.lower().startswith(b"content-length:")))
+            self.assertIn(b"200 OK", response.split(b"\r\n", 1)[0])
+            body_len = int(next(x.split(b":",1)[1] for x in response.split(b"\r\n") if x.lower().startswith(b"content-length:")))
             body = bytearray()
             while len(body) < body_len:
                 body.extend(client.recv(body_len-len(body)))
             self.assertIn(b"loc=KE", body)
 
             client.sendall(
-                b"UNLOCK /? HTTP/1.1\\r\\nHost: test.example\\r\\n"
-                b"Connection: upgrade\\r\\nUser-Agent: test\\r\\n"
-                b"Upgrade: websocket\\r\\n\\r\\n"
+                b"UNLOCK /? HTTP/1.1\r\nHost: test.example\r\n"
+                b"Connection: upgrade\r\nUser-Agent: test\r\n"
+                b"Upgrade: websocket\r\n\r\n"
             )
             headers = bytearray()
-            while b"\\r\\n\\r\\n" not in headers:
+            while b"\r\n\r\n" not in headers:
                 headers.extend(client.recv(1))
-            self.assertIn(b"101 Switching Protocols", headers.split(b"\\r\\n",1)[0])
+            self.assertIn(b"101 Switching Protocols", headers.split(b"\r\n",1)[0])
             client.sendall(b"SSH_CLIENT_BYTES")
             self.assertEqual(client.recv(64), b"SSH_RAW_TUNNEL_OK")
         backend.join(timeout=2)
