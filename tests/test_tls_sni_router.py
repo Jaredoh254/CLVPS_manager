@@ -145,7 +145,7 @@ frontend public_tls
     bind 127.0.0.1:{front}
     tcp-request inspect-delay 3s
     acl vless_reality_sni req.ssl_sni -i www.microsoft.com
-    tcp-request content accept if { req.ssl_hello_type 1 }
+    tcp-request content accept if {{ req.ssl_hello_type 1 }}
     use_backend vless if vless_reality_sni
     default_backend ssh_tls
 backend ssh_tls
